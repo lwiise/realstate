@@ -3,22 +3,33 @@ import { localizePath } from "@/lib/i18n";
 
 const PRODUCTION_FALLBACK_ORIGIN = "https://mdkimmobilier.com";
 
+const LOCAL_HOSTNAME = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i;
+
+function parseSiteUrl(value?: string | null): URL | null {
+  const raw = (value ?? "").trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    return /^https?:$/.test(url.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Parses a site URL typed by an admin ("mdkimmobilier.com", "https://www.x.com/", ...)
  * into a bare origin. Returns null for empty/invalid values and for localhost (the seed
  * default), which must never end up in canonical URLs, sitemaps or social previews.
  */
 export function normalizeSiteOrigin(value?: string | null): string | null {
-  const raw = (value ?? "").trim();
-  if (!raw) return null;
-  try {
-    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
-    if (!/^https?:$/.test(url.protocol)) return null;
-    if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(url.hostname)) return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
+  const url = parseSiteUrl(value);
+  return url && !LOCAL_HOSTNAME.test(url.hostname) ? url.origin : null;
+}
+
+/** True for a localhost address, such as the starter default "http://localhost:3000". */
+export function isLocalSiteUrl(value?: string | null) {
+  const url = parseSiteUrl(value);
+  return Boolean(url && LOCAL_HOSTNAME.test(url.hostname));
 }
 
 /**

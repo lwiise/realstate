@@ -43,6 +43,14 @@ async function readWithFallback<T>(
   localReader: () => T | Promise<T>
 ) {
   if (!useRemoteCms()) {
+    // On Netlify the local SQLite file can only be the demo seed. Public pages are now
+    // prerendered at build time, so a build without DATABASE_URL would publish fake
+    // listings and prices: fail the deploy instead (the previous version stays online).
+    if (process.env.NETLIFY) {
+      throw new Error(
+        "DATABASE_URL is missing in this Netlify build/function. In Netlify > Site configuration > Environment variables, make DATABASE_URL available to Builds and Functions."
+      );
+    }
     return localReader();
   }
 

@@ -54,60 +54,55 @@ export function PropertyFilters({
     if (document.activeElement !== maxPriceRef.current) setMaxPrice(value.maxPrice ?? "");
   }, [value.maxPrice]);
 
-  const currentQuery = useMemo(
+  const urlFilters = useMemo(
     () => ({
       transaction: value.transaction ?? "",
       type: value.type ?? "",
       city: value.city ?? "",
+      keyword: value.keyword ?? "",
+      minPrice: value.minPrice ?? "",
+      maxPrice: value.maxPrice ?? "",
       featured: value.featured ? "1" : "",
     }),
-    [value.city, value.featured, value.transaction, value.type]
+    [value.city, value.featured, value.keyword, value.maxPrice, value.minPrice, value.transaction, value.type]
   );
 
-  const updateQuery = (updates: Record<string, string | boolean | undefined>) => {
-    const params = new URLSearchParams();
+  // The filters the visitor asked for last. A click and some typing can both happen
+  // before the server answers, so each new URL is built from this instead of from props
+  // that may still describe the previous page (that race undid "clear filters").
+  const requestedRef = useRef(urlFilters);
+  useEffect(() => {
+    requestedRef.current = urlFilters;
+  }, [urlFilters]);
 
-    const next = {
-      transaction: currentQuery.transaction,
-      type: currentQuery.type,
-      city: currentQuery.city,
-      keyword: keyword.trim(),
-      minPrice,
-      maxPrice,
-      featured: currentQuery.featured,
-      ...updates,
-    };
-
-    Object.entries(next).forEach(([key, rawValue]) => {
-      const stringValue =
-        typeof rawValue === "boolean" ? (rawValue ? "1" : "") : rawValue ?? "";
-      if (stringValue) {
-        params.set(key, stringValue);
-      }
-    });
+  const updateQuery = (updates: Partial<Record<keyof typeof urlFilters, string | boolean>>) => {
+    const next = { ...requestedRef.current, keyword: keyword.trim(), minPrice, maxPrice };
+    for (const [key, rawValue] of Object.entries(updates)) {
+      next[key as keyof typeof next] = typeof rawValue === "boolean" ? (rawValue ? "1" : "") : (rawValue ?? "");
+    }
+    requestedRef.current = next;
 
     // Any filter change starts again from page 1 (no "page" param).
+    const params = new URLSearchParams();
+    Object.entries(next).forEach(([key, stringValue]) => {
+      if (stringValue) params.set(key, stringValue);
+    });
     const query = params.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
 
-  // Typed fields apply after a short pause — and only when they differ from what the page
-  // already shows (this effect used to fire on load, re-rendering the whole listing).
+  // Typed fields apply after a short pause — and only when they differ from what was
+  // last requested (this effect used to fire on load, re-rendering the whole listing).
   useEffect(() => {
-    if (
-      keyword.trim() === (value.keyword ?? "") &&
-      minPrice === (value.minPrice ?? "") &&
-      maxPrice === (value.maxPrice ?? "")
-    ) {
+    const requested = requestedRef.current;
+    if (keyword.trim() === requested.keyword && minPrice === requested.minPrice && maxPrice === requested.maxPrice) {
       return;
     }
-    const timeout = window.setTimeout(() => {
-      updateQuery({ keyword: keyword.trim(), minPrice, maxPrice });
-    }, 400);
+    const timeout = window.setTimeout(() => updateQuery({}), 400);
 
     return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keyword, minPrice, maxPrice, value.keyword, value.minPrice, value.maxPrice]);
+  }, [keyword, minPrice, maxPrice, urlFilters]);
 
   const text = {
     all: locale === "en" ? "All" : "Tous",
@@ -129,7 +124,7 @@ export function PropertyFilters({
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() => updateQuery({ transaction: "", type: value.type, city: value.city, featured: value.featured })}
+          onClick={() => updateQuery({ transaction: "" })}
           aria-pressed={!value.transaction}
           className={cn(
             "px-4 py-2 text-sm border transition-colors",
@@ -232,6 +227,7 @@ export function PropertyFilters({
             setKeyword("");
             setMinPrice("");
             setMaxPrice("");
+            requestedRef.current = { transaction: "", type: "", city: "", keyword: "", minPrice: "", maxPrice: "", featured: "" };
             router.replace(pathname, { scroll: false });
           }}
           className="rounded-md border border-border px-4 py-2 text-xs uppercase tracking-wide transition-colors hover:border-gold"

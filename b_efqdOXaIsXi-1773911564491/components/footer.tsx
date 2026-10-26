@@ -1,5 +1,4 @@
 import Link from "next/link";
-import Image from "next/image";
 import { Mail, Phone, MapPin } from "lucide-react";
 import { getFooterSettings, getSiteSettings } from "@/lib/cms";
 import type { Locale } from "@/lib/cms-types";
@@ -7,6 +6,7 @@ import { localizeFooter, localizeSiteSettings } from "@/lib/i18n-content";
 import { localizePath } from "@/lib/i18n";
 import { imageSrc, telHref } from "@/lib/data";
 import { LanguageLink } from "@/components/language-link";
+import { SiteImage } from "@/components/site-image";
 
 export async function Footer({ locale }: { locale: Locale }) {
   const [rawFooter, rawSiteSettings] = await Promise.all([getFooterSettings(), getSiteSettings()]);
@@ -24,7 +24,7 @@ export async function Footer({ locale }: { locale: Locale }) {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12">
           <div className="space-y-6">
             <Link href={localizePath("/", locale)} className="flex items-center bg-white p-2 rounded-[10px] overflow-hidden w-fit">
-              <Image
+              <SiteImage
                 src={imageSrc(siteSettings.logoUrl, "/logo-mdk.png")}
                 alt={siteSettings.logoAlt}
                 width={120}

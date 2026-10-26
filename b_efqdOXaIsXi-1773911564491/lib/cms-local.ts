@@ -127,6 +127,14 @@ function withPropertyTranslation(property: Property): Property {
   };
 }
 
+// UPDATE statements leave created_at alone, and node:sqlite rejects a named parameter
+// the statement doesn't use ("Unknown named parameter 'createdAt'"), which made every
+// edit of an existing item fail on the local database.
+function updateParams<T extends { createdAt: string }>(payload: T, id: number) {
+  const { createdAt: _createdAt, ...rest } = payload;
+  return { ...rest, id };
+}
+
 export function upsertContentTranslation(
   entityType: string,
   entityId: string | number,
@@ -593,7 +601,7 @@ export function upsertTransactionType(input: Omit<TransactionType, "id"> & { id?
           updated_at = @updatedAt
         WHERE id = @id
       `
-    ).run({ ...payload, id: input.id });
+    ).run(updateParams(payload, input.id));
     return input.id;
   }
 
@@ -673,7 +681,7 @@ export function upsertPropertyType(input: Omit<PropertyType, "id"> & { id?: numb
           updated_at = @updatedAt
         WHERE id = @id
       `
-    ).run({ ...payload, id: input.id });
+    ).run(updateParams(payload, input.id));
     return input.id;
   }
 
@@ -760,7 +768,7 @@ export function upsertAgent(input: Omit<Agent, "id" | "createdAt" | "updatedAt">
           updated_at = @updatedAt
         WHERE id = @id
       `
-    ).run({ ...payload, id: input.id });
+    ).run(updateParams(payload, input.id));
     return input.id;
   }
 
@@ -1091,7 +1099,7 @@ export function upsertProperty(
           updated_at = @updatedAt
         WHERE id = @id
       `
-    ).run({ ...payload, id: input.id });
+    ).run(updateParams(payload, input.id));
     return input.id;
   }
 

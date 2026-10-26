@@ -144,9 +144,11 @@ export function getRemotePool() {
     // parallel instead of queueing behind each other.
     max: serverlessRuntime ? 3 : 5,
     // Keep connections between requests of a warm instance (reconnecting costs several
-    // round trips with TLS); keepAlive detects connections dropped while frozen.
+    // round trips with TLS); TCP keep-alive probes after 10 s idle detect connections
+    // dropped while the function was frozen (the OS default waits 2 hours).
     idleTimeoutMillis: 30_000,
     keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
     // Give up on an unreachable database well within the hosting time limit (Netlify: 10 s).
     connectionTimeoutMillis: 5_000,
     allowExitOnIdle: serverlessRuntime,

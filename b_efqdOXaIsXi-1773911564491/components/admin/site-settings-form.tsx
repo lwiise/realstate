@@ -4,6 +4,7 @@ import { AdminFormSubmit } from "@/components/admin/admin-form-submit";
 import { ImageInput } from "@/components/admin/image-input";
 import { StringListInput } from "@/components/admin/string-list-input";
 import type { MediaLibraryItem, SiteSettings } from "@/lib/cms-types";
+import { normalizeSiteOrigin } from "@/lib/site-url";
 
 interface SiteSettingsFormProps {
   settings: SiteSettings;
@@ -28,7 +29,10 @@ export function SiteSettingsForm({ settings, mediaAssets }: SiteSettingsFormProp
             <span className="text-xs uppercase tracking-wide text-muted-foreground">URL du site</span>
             <input
               name="siteUrl"
-              defaultValue={settings.siteUrl}
+              defaultValue={normalizeSiteOrigin(settings.siteUrl) ?? ""}
+              placeholder="https://mdkimmobilier.com"
+              inputMode="url"
+              autoComplete="url"
               className="h-12 w-full rounded-md border border-border bg-background px-4 text-sm"
             />
           </label>

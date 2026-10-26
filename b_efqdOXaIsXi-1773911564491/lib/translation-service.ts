@@ -276,6 +276,24 @@ export interface SyncResult {
 }
 
 /**
+ * Two quick saves start two background translations; the older one can finish last.
+ * Each save stores its French hash right away (markTranslationPending), so if the stored
+ * hash changed to another text while the AI call was running, this result is outdated:
+ * returns the newer meta so the caller drops its result instead of overwriting it.
+ */
+async function findNewerSource(
+  entityType: TranslatableEntityType,
+  entityId: string | number,
+  sourceHash: string,
+  existing: TranslationMeta | null
+): Promise<TranslationMeta | null> {
+  const latest = await readTranslationMeta(entityType, entityId).catch(() => null);
+  const changed =
+    Boolean(latest?.sourceHash) && latest?.sourceHash !== sourceHash && latest?.sourceHash !== existing?.sourceHash;
+  return changed ? latest : null;
+}
+
+/**
  * Fast step for admin saves: tells whether the English version must be regenerated and,
  * if so, flags it "needs_translation" immediately (with the payload rules above), so the
  * admin badge and the English pages are right while the slow AI call runs after the
@@ -332,10 +350,23 @@ export async function syncEntityTranslation(
         sourceHash,
         status: "needs_translation",
       });
-      return { status: "needs_translation", skipped: false };
+      return {
+        status: "needs_translation",
+        skipped: false,
+        error: "Traduction automatique indisponible : la clé API de traduction (google_api) n'est pas configurée.",
+      };
     }
 
     const { translated, error } = await translateFlatMap(flattenTranslatable(source));
+    const newer = await findNewerSource(entityType, entityId, sourceHash, existing);
+    if (newer) {
+      return {
+        status: newer.status ?? "needs_translation",
+        skipped: true,
+        error: "Le contenu a été modifié entre-temps : sa nouvelle version est en cours de traduction.",
+      };
+    }
+
     const merged = applyFlatTranslations(source, translated) as TranslationPayload;
     if (error) {
       // Some parts failed: keep what was translated (the rest shows the French) and flag
@@ -357,7 +388,7 @@ export async function syncEntityTranslation(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[translation] Translation failed for ${entityType}#${entityId}:`, message);
-    if (sourceHash) {
+    if (sourceHash && !(await findNewerSource(entityType, entityId, sourceHash, existing))) {
       await safeUpsert(entityType, entityId, payloadToKeep(entityType, existing, sourceHash), {
         sourceHash,
         status: "failed",

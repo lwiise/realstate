@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { isAllowedAdminEmail } from "@/lib/admin-access";
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from "@/lib/supabase/server";
 
 // Admin authentication is backed by Supabase Auth. Any user that can authenticate with
@@ -20,16 +21,6 @@ function resolveDisplayName(user: {
   const fullName = typeof metadata.full_name === "string" ? metadata.full_name : "";
   const name = typeof metadata.name === "string" ? metadata.name : "";
   return fullName || name || user.email || "Admin";
-}
-
-// Optional extra lock: when ADMIN_EMAILS is set (comma-separated), only those Supabase
-// users may use the admin, even if public sign-ups get enabled by mistake.
-function isAllowedAdminEmail(email?: string | null) {
-  const allowList = (process.env.ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean);
-  return allowList.length === 0 || allowList.includes((email ?? "").toLowerCase());
 }
 
 // Returns the signed-in admin, or null when there is no valid Supabase session.

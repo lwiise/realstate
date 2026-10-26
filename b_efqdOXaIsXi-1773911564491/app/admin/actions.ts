@@ -49,7 +49,7 @@ import type { TranslatableEntityType } from "@/lib/translation-service";
 import { testGeminiConnection } from "@/lib/gemini-translate";
 import type { GeminiTestResult } from "@/lib/gemini-translate";
 import { getSeedPage } from "@/lib/seed-data";
-import { normalizeSiteOrigin } from "@/lib/site-url";
+import { isLocalSiteUrl, normalizeSiteOrigin } from "@/lib/site-url";
 import { slugify } from "@/lib/slug";
 
 export type AdminSaveResult = { ok: true; redirectTo: string } | { ok: false; message: string };
@@ -155,7 +155,7 @@ async function translateAfterResponse(
   try {
     after(async () => {
       const result = await syncEntityTranslation(entityType, entityId, entity);
-      if (result.status === "translated") {
+      if (result.status === "translated" && !result.skipped) {
         revalidateTag(CMS_CACHE_TAG, { expire: 0 });
         revalidatePath("/", "layout");
       }
@@ -524,9 +524,10 @@ export async function saveSiteSettingsAction(formData: FormData): Promise<AdminS
       getValue(formData, "currencyLocale")
     );
 
-    // Canonical URLs, the sitemap and social previews are built from this value.
+    // Canonical URLs, the sitemap and social previews are built from this value. A
+    // localhost address (the starter default) is dropped: the live site's URL is used.
     const rawSiteUrl = getValue(formData, "siteUrl");
-    const siteUrl = rawSiteUrl ? normalizeSiteOrigin(rawSiteUrl) : "";
+    const siteUrl = rawSiteUrl && !isLocalSiteUrl(rawSiteUrl) ? normalizeSiteOrigin(rawSiteUrl) : "";
     if (siteUrl === null) {
       throw new AdminInputError(
         `L'URL du site « ${rawSiteUrl} » n'est pas valide. Exemple attendu : https://mdkimmobilier.com`

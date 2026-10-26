@@ -17,7 +17,25 @@ export async function middleware(request: NextRequest) {
 
   // Keep the Supabase Auth session fresh on every admin navigation so server
   // components see a valid session and rotated tokens are persisted to cookies.
-  const response = await refreshSupabaseSession(request);
+  const { response, isAdmin } = await refreshSupabaseSession(request);
+
+  // Only signed-in admins get past this point. The protected layout checks the session
+  // too, but Next skips re-rendering a layout the browser says it already has (client-side
+  // navigation), so a crafted request could read admin pages without logging in.
+  // Server actions (POST + Next-Action header) are let through: every action checks the
+  // session itself and answers "session expirée" without losing what was typed.
+  const isLoginPage = pathname === "/admin/login" || pathname.startsWith("/admin/login/");
+  const isServerAction = request.method === "POST" && request.headers.has("next-action");
+  if (!isAdmin && !isLoginPage && !isServerAction) {
+    const loginUrl = request.nextUrl.clone();
+    loginUrl.pathname = "/admin/login";
+    loginUrl.search = "";
+    const redirect = NextResponse.redirect(loginUrl);
+    response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+    redirect.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return redirect;
+  }
+
   response.headers.set("X-Robots-Tag", "noindex, nofollow");
   return response;
 }
