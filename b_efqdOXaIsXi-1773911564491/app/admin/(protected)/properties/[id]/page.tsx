@@ -4,7 +4,7 @@ import { PropertyForm } from "@/components/admin/property-form";
 import { TranslationStatus } from "@/components/admin/translation-status";
 import {
   getAgents,
-  getMediaAssets,
+  getMediaLibrary,
   getPropertyById,
   getPropertyTypes,
   getTransactionTypes,
@@ -26,7 +26,7 @@ export default async function AdminEditPropertyPage({ params }: AdminEditPropert
     getTransactionTypes({ includeInactive: true }),
     getPropertyTypes({ includeInactive: true }),
     getAgents({ includeUnpublished: true }),
-    getMediaAssets(),
+    getMediaLibrary(),
   ]);
 
   return (
@@ -44,7 +44,7 @@ export default async function AdminEditPropertyPage({ params }: AdminEditPropert
         </Link>
       </div>
 
-      <TranslationStatus entityType="property" entityId={id} redirectTo={`/admin/properties/${id}`} />
+      <TranslationStatus entityType="property" entityId={id} />
 
       <PropertyForm
         property={property}

@@ -21,6 +21,7 @@ import type {
 import { getDb } from "@/lib/db";
 import { getSeedPage, seedFooter, seedNavigation, seedSiteSettings } from "@/lib/seed-data";
 import { getSlugLookupCandidates, getTitleLookupCandidates } from "@/lib/slug";
+import type { SQLInputValue } from "node:sqlite";
 
 function parseJson<T>(value: string | null | undefined, fallback: T): T {
   if (!value) return fallback;
@@ -399,10 +400,11 @@ export function updateSiteSettings(input: SiteSettings) {
       WHERE id = 1
     `
   ).run({
-    ...input,
+    // translationEn isn't a column (and objects can't be bound as SQL values).
+    ...Object.fromEntries(Object.entries(input).filter(([key]) => key !== "translationEn")),
     siteKeywords: JSON.stringify(input.siteKeywords),
     updatedAt: new Date().toISOString(),
-  });
+  } as Record<string, SQLInputValue>);
 }
 
 export function getNavigationSettings(): NavigationSettings {
@@ -785,7 +787,7 @@ export function deleteAgent(id: number) {
 
 function buildPropertyWhere(filters: PropertyFilters, includeDrafts = false) {
   const where: string[] = [];
-  const params: Record<string, unknown> = {};
+  const params: Record<string, SQLInputValue> = {};
 
   if (!includeDrafts) {
     where.push("properties.status = 'published'");
@@ -854,6 +856,12 @@ export function getProperties(filters: PropertyFilters = {}, options?: { include
   return rows.map((row) => withPropertyTranslation(mapProperty(row)));
 }
 
+/** id + slug of every listing (drafts included): enough to keep slugs unique. */
+export function getPropertySlugs() {
+  const rows = getDb().prepare("SELECT id, slug FROM properties").all() as Array<{ id: number; slug: string }>;
+  return rows.map((row) => ({ id: Number(row.id), slug: String(row.slug) }));
+}
+
 export function getPropertyBySlug(slug: string) {
   const db = getDb();
   const slugCandidates = getSlugLookupCandidates(slug);
@@ -864,12 +872,16 @@ export function getPropertyBySlug(slug: string) {
     .prepare(
       `
         ${propertySelectSql()}
-        WHERE properties.slug IN (${slugPlaceholders})
-          OR LOWER(properties.title) IN (${titlePlaceholders})
+        WHERE properties.status = 'published'
+          AND (
+            properties.slug IN (${slugPlaceholders})
+            OR LOWER(properties.title) IN (${titlePlaceholders})
+          )
+        ORDER BY (properties.slug IN (${slugPlaceholders})) DESC, properties.id ASC
         LIMIT 1
       `
     )
-    .get(...slugCandidates, ...titleCandidates) as PropertyRow | undefined;
+    .get(...slugCandidates, ...titleCandidates, ...slugCandidates) as PropertyRow | undefined;
 
   return row ? withPropertyTranslation(mapProperty(row)) : undefined;
 }
@@ -1075,7 +1087,7 @@ export function upsertProperty(
           seo_description = @seoDescription,
           og_image_url = @ogImageUrl,
           sort_order = @sortOrder,
-          published_at = @publishedAt,
+          published_at = CASE WHEN @status = 'published' THEN COALESCE(published_at, @publishedAt) ELSE NULL END,
           updated_at = @updatedAt
         WHERE id = @id
       `

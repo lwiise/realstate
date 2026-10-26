@@ -1,17 +1,18 @@
 import { saveSiteSettingsAction } from "@/app/admin/actions";
+import { AdminForm } from "@/components/admin/admin-form";
 import { AdminFormSubmit } from "@/components/admin/admin-form-submit";
 import { ImageInput } from "@/components/admin/image-input";
 import { StringListInput } from "@/components/admin/string-list-input";
-import type { MediaAsset, SiteSettings } from "@/lib/cms-types";
+import type { MediaLibraryItem, SiteSettings } from "@/lib/cms-types";
 
 interface SiteSettingsFormProps {
   settings: SiteSettings;
-  mediaAssets: MediaAsset[];
+  mediaAssets: MediaLibraryItem[];
 }
 
 export function SiteSettingsForm({ settings, mediaAssets }: SiteSettingsFormProps) {
   return (
-    <form action={saveSiteSettingsAction} className="space-y-8">
+    <AdminForm action={saveSiteSettingsAction} className="space-y-8">
       <section className="rounded-xl border border-border bg-card p-6">
         <h2 className="font-serif text-2xl text-foreground">Paramètres globaux du site</h2>
         <div className="mt-6 grid gap-4 md:grid-cols-2">
@@ -163,6 +164,6 @@ export function SiteSettingsForm({ settings, mediaAssets }: SiteSettingsFormProp
       </section>
 
       <AdminFormSubmit label="Enregistrer les paramètres du site" />
-    </form>
+    </AdminForm>
   );
 }

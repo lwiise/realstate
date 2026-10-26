@@ -11,7 +11,7 @@ export function slugify(value: string, fallback = "property") {
   return slug || fallback;
 }
 
-function decodeSlug(value: string) {
+export function decodeSlug(value: string) {
   try {
     return decodeURIComponent(value);
   } catch {

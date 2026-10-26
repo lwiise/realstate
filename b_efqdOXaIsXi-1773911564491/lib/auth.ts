@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from "@/lib/supabase/server";
 
@@ -21,27 +22,40 @@ function resolveDisplayName(user: {
   return fullName || name || user.email || "Admin";
 }
 
+// Optional extra lock: when ADMIN_EMAILS is set (comma-separated), only those Supabase
+// users may use the admin, even if public sign-ups get enabled by mistake.
+function isAllowedAdminEmail(email?: string | null) {
+  const allowList = (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  return allowList.length === 0 || allowList.includes((email ?? "").toLowerCase());
+}
+
 // Returns the signed-in admin, or null when there is no valid Supabase session.
-// getUser() validates the access token against Supabase Auth (it does not trust the
-// cookie blindly), so this is safe to use for route protection.
-export async function getCurrentAdminUser(): Promise<AdminUser | null> {
+// getClaims() verifies the access token's signature (it does not trust the cookie
+// blindly): locally with the project's signing keys when they are asymmetric, otherwise
+// by asking Supabase Auth — so this is safe for route protection and usually saves a
+// network round trip per admin request. Memoized per render (layout + page share it).
+export const getCurrentAdminUser = cache(async (): Promise<AdminUser | null> => {
   if (!isSupabaseAuthConfigured()) {
     return null;
   }
 
   const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.auth.getUser();
+  const { data, error } = await supabase.auth.getClaims();
+  const claims = data?.claims;
 
-  if (error || !data.user) {
+  if (error || !claims?.sub || !isAllowedAdminEmail(claims.email)) {
     return null;
   }
 
   return {
-    id: data.user.id,
-    name: resolveDisplayName(data.user),
-    email: data.user.email ?? "",
+    id: claims.sub,
+    name: resolveDisplayName({ email: claims.email, user_metadata: claims.user_metadata ?? null }),
+    email: claims.email ?? "",
   };
-}
+});
 
 // Guards a protected admin route/server action: redirects to the login page when there
 // is no authenticated admin, otherwise returns the user.

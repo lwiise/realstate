@@ -1,27 +1,29 @@
 import { savePropertyTypeAction, saveTransactionTypeAction } from "@/app/admin/actions";
+import { AdminForm } from "@/components/admin/admin-form";
 import { AdminFormSubmit } from "@/components/admin/admin-form-submit";
 import { ImageInput } from "@/components/admin/image-input";
-import type { MediaAsset, PropertyType, TransactionType } from "@/lib/cms-types";
+import type { MediaLibraryItem, PropertyType, TransactionType } from "@/lib/cms-types";
 
 type TaxonomyFormProps =
   | {
       mode: "property";
       item?: PropertyType;
-      mediaAssets: MediaAsset[];
+      mediaAssets: MediaLibraryItem[];
     }
   | {
       mode: "transaction";
       item?: TransactionType;
-      mediaAssets: MediaAsset[];
+      mediaAssets: MediaLibraryItem[];
     };
 
 export function TaxonomyForm(props: TaxonomyFormProps) {
   const { mode, mediaAssets } = props;
   const item = props.item;
+  const transactionItem = props.mode === "transaction" ? props.item : undefined;
   const action = mode === "property" ? savePropertyTypeAction : saveTransactionTypeAction;
 
   return (
-    <form action={action} className="space-y-8">
+    <AdminForm action={action} className="space-y-8">
       {item ? <input type="hidden" name="id" value={item.id} /> : null}
 
       <section className="rounded-xl border border-border bg-card p-6">
@@ -96,7 +98,7 @@ export function TaxonomyForm(props: TaxonomyFormProps) {
               </span>
               <input
                 name="routePath"
-                defaultValue={item?.routePath ?? "/"}
+                defaultValue={transactionItem?.routePath ?? "/"}
                 required
                 className="h-12 w-full rounded-md border border-border bg-background px-4 text-sm"
               />
@@ -107,7 +109,7 @@ export function TaxonomyForm(props: TaxonomyFormProps) {
               </span>
               <input
                 name="navLabel"
-                defaultValue={item?.navLabel ?? ""}
+                defaultValue={transactionItem?.navLabel ?? ""}
                 className="h-12 w-full rounded-md border border-border bg-background px-4 text-sm"
               />
             </label>
@@ -117,7 +119,7 @@ export function TaxonomyForm(props: TaxonomyFormProps) {
               </span>
               <input
                 name="priceSuffix"
-                defaultValue={item?.priceSuffix ?? ""}
+                defaultValue={transactionItem?.priceSuffix ?? ""}
                 placeholder="/mois, /jour, etc."
                 className="h-12 w-full rounded-md border border-border bg-background px-4 text-sm"
               />
@@ -126,7 +128,7 @@ export function TaxonomyForm(props: TaxonomyFormProps) {
               <input
                 type="checkbox"
                 name="showInNavigation"
-                defaultChecked={item?.showInNavigation ?? true}
+                defaultChecked={transactionItem?.showInNavigation ?? true}
               />
               <span className="text-sm text-foreground">Afficher dans la navigation</span>
             </label>
@@ -137,6 +139,6 @@ export function TaxonomyForm(props: TaxonomyFormProps) {
       <AdminFormSubmit
         label={`Enregistrer ${mode === "property" ? "le type de propriété" : "le type de transaction"}`}
       />
-    </form>
+    </AdminForm>
   );
 }

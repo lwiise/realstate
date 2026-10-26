@@ -2,13 +2,13 @@ import Link from "next/link";
 import Image from "next/image";
 import { Mail, Phone, MapPin } from "lucide-react";
 import { getFooterSettings, getSiteSettings } from "@/lib/cms";
-import { getRequestLocale } from "@/lib/i18n-server";
+import type { Locale } from "@/lib/cms-types";
 import { localizeFooter, localizeSiteSettings } from "@/lib/i18n-content";
 import { localizePath } from "@/lib/i18n";
-import { imageSrc } from "@/lib/data";
+import { imageSrc, telHref } from "@/lib/data";
+import { LanguageLink } from "@/components/language-link";
 
-export async function Footer() {
-  const locale = await getRequestLocale();
+export async function Footer({ locale }: { locale: Locale }) {
   const [rawFooter, rawSiteSettings] = await Promise.all([getFooterSettings(), getSiteSettings()]);
   const footer = localizeFooter(rawFooter, locale);
   const siteSettings = localizeSiteSettings(rawSiteSettings, locale);
@@ -29,7 +29,6 @@ export async function Footer() {
                 alt={siteSettings.logoAlt}
                 width={120}
                 height={90}
-                priority
                 className="h-16 w-auto"
               />
             </Link>
@@ -41,6 +40,9 @@ export async function Footer() {
                   <a
                     key={`${link.label}-${link.href}`}
                     href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={link.label}
                     className="w-10 h-10 border border-white/20 flex items-center justify-center hover:border-gold hover:text-gold transition-colors text-xs uppercase"
                   >
                     {link.label.slice(0, 2)}
@@ -50,7 +52,7 @@ export async function Footer() {
           </div>
 
           <div>
-            <h4 className="text-gold font-serif text-lg mb-6">{labels.quickLinks}</h4>
+            <h2 className="text-gold font-serif text-lg mb-6">{labels.quickLinks}</h2>
             <ul className="space-y-3">
               {footer.quickLinks
                 .filter((link) => link.isEnabled)
@@ -65,7 +67,7 @@ export async function Footer() {
           </div>
 
           <div>
-            <h4 className="text-gold font-serif text-lg mb-6">{labels.propertyTypes}</h4>
+            <h2 className="text-gold font-serif text-lg mb-6">{labels.propertyTypes}</h2>
             <ul className="space-y-3">
               {footer.propertyLinks
                 .filter((link) => link.isEnabled)
@@ -80,7 +82,7 @@ export async function Footer() {
           </div>
 
           <div>
-            <h4 className="text-gold font-serif text-lg mb-6">{labels.contact}</h4>
+            <h2 className="text-gold font-serif text-lg mb-6">{labels.contact}</h2>
             <ul className="space-y-4">
               <li className="flex items-start gap-3">
                 <MapPin className="w-5 h-5 text-gold shrink-0 mt-0.5" />
@@ -89,7 +91,7 @@ export async function Footer() {
               <li className="flex items-center gap-3">
                 <Phone className="w-5 h-5 text-gold shrink-0" />
                 <a
-                  href={`tel:${siteSettings.contactPhone}`}
+                  href={telHref(siteSettings.contactPhone)}
                   className="text-white/60 hover:text-gold transition-colors text-sm"
                 >
                   {siteSettings.contactPhone}
@@ -110,7 +112,8 @@ export async function Footer() {
 
         <div className="mt-12 pt-8 border-t border-white/10 flex flex-col md:flex-row justify-between items-center gap-4">
           <p className="text-white/40 text-sm">{siteSettings.copyrightText}</p>
-          <div className="flex gap-6">
+          <div className="flex flex-wrap justify-center gap-6">
+            <LanguageLink locale={locale} className="text-white/60 hover:text-gold transition-colors text-sm" />
             {footer.legalLinks
               .filter((link) => link.isEnabled)
               .map((link) => (

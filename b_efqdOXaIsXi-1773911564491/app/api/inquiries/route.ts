@@ -1,33 +1,45 @@
 import { NextResponse } from "next/server";
 import { createInquiry } from "@/lib/cms";
 
-export async function POST(request: Request) {
-  const payload = (await request.json()) as {
-    propertyId?: number | null;
-    propertyTitle?: string | null;
-    name?: string;
-    email?: string;
-    phone?: string;
-    message?: string;
-    sourcePage?: string;
-  };
+function text(value: unknown, maxLength: number) {
+  return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
+}
 
-  if (!payload.name?.trim() || !payload.phone?.trim() || !payload.message?.trim()) {
+export async function POST(request: Request) {
+  let payload: Record<string, unknown>;
+  try {
+    payload = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Requête invalide." }, { status: 400 });
+  }
+
+  const name = text(payload.name, 200);
+  const phone = text(payload.phone, 50);
+  const message = text(payload.message, 5000);
+
+  if (!name || !phone || !message) {
     return NextResponse.json(
       { error: "Le nom, le telephone et le message sont obligatoires." },
       { status: 400 }
     );
   }
 
-  const id = await createInquiry({
-    propertyId: payload.propertyId ?? null,
-    propertyTitle: payload.propertyTitle?.trim() ?? null,
-    name: payload.name.trim(),
-    email: payload.email?.trim() || null,
-    phone: payload.phone.trim(),
-    message: payload.message.trim(),
-    sourcePage: payload.sourcePage?.trim() || "site web",
-  });
+  const propertyId = Number(payload.propertyId);
 
-  return NextResponse.json({ ok: true, id });
+  try {
+    const id = await createInquiry({
+      propertyId: Number.isInteger(propertyId) && propertyId > 0 ? propertyId : null,
+      propertyTitle: text(payload.propertyTitle, 300) || null,
+      name,
+      email: text(payload.email, 200) || null,
+      phone,
+      message,
+      sourcePage: text(payload.sourcePage, 100) || "site web",
+    });
+
+    return NextResponse.json({ ok: true, id });
+  } catch (error) {
+    console.error("[inquiries] Failed to store inquiry", error);
+    return NextResponse.json({ error: "Enregistrement impossible pour le moment." }, { status: 500 });
+  }
 }

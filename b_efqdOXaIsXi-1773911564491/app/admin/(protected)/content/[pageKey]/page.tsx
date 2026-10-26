@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
 import { PageContentForm } from "@/components/admin/page-content-form";
 import { TranslationStatus } from "@/components/admin/translation-status";
-import { getMediaAssets, getPageContent } from "@/lib/admin-cms";
+import { getMediaLibrary, getPageContent } from "@/lib/admin-cms";
 import type { PageKey } from "@/lib/cms-types";
+import type { AnyPageRecord } from "@/lib/cms-types";
 
 interface AdminPageContentPageProps {
   params: Promise<{ pageKey: string }>;
@@ -36,7 +37,7 @@ export default async function AdminPageContentPage({
   }
 
   const key = pageKey as PageKey;
-  const [page, mediaAssets] = await Promise.all([getPageContent(key), getMediaAssets()]);
+  const [page, mediaAssets] = await Promise.all([getPageContent(key), getMediaLibrary()]);
 
   return (
     <div className="space-y-6">
@@ -47,9 +48,9 @@ export default async function AdminPageContentPage({
         </h1>
       </div>
 
-      <TranslationStatus entityType="page-content" entityId={key} redirectTo={`/admin/content/${key}`} />
+      <TranslationStatus entityType="page-content" entityId={key} />
 
-      <PageContentForm page={page} mediaAssets={mediaAssets} />
+      <PageContentForm page={page as AnyPageRecord} mediaAssets={mediaAssets} />
     </div>
   );
 }

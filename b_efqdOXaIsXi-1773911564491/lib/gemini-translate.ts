@@ -18,7 +18,15 @@ const DEFAULT_MODEL = "google/gemini-2.5-flash";
 // Cap output tokens so OpenRouter's per-request affordability check passes even on a
 // small credit balance (translations are short). Override with OPENROUTER_MAX_TOKENS.
 const DEFAULT_MAX_TOKENS = 8000;
-const REQUEST_TIMEOUT_MS = 30_000;
+// Must fit inside the hosting function's time limit (Netlify: 10 s by default), or the
+// platform kills the request mid-way. Content is translated in small parallel chunks, so
+// each call is short. Override with TRANSLATION_TIMEOUT_MS on hosts with longer limits.
+const DEFAULT_REQUEST_TIMEOUT_MS = 8_000;
+
+function resolveRequestTimeout(): number {
+  const raw = Number(process.env.TRANSLATION_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_REQUEST_TIMEOUT_MS;
+}
 
 const SYSTEM_PROMPT = [
   "You are a professional translator for a luxury real estate brand.",
@@ -26,6 +34,7 @@ const SYSTEM_PROMPT = [
   "Keep the meaning accurate, natural, professional, and suitable for a luxury real estate website.",
   "Preserve formatting and structure (paragraphs, line breaks, bullet points).",
   "Do not translate brand names, project names, developer names, addresses, URLs, emails, phone numbers, slugs, IDs, or code-like values.",
+  "Copy every number exactly as written (prices, surfaces, room counts, floors, years, distances): never convert units (m² stays m², MAD stays MAD), never round, and never add or remove digits.",
   "Return ONLY a JSON object using the exact same keys as the input; translate only the string values.",
   "The keys are identifiers — copy them exactly and translate only the values.",
 ].join(" ");
@@ -96,7 +105,7 @@ export async function translateJsonFrToEn(
 
   const model = resolveModel();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), resolveRequestTimeout());
 
   try {
     const headers: Record<string, string> = {

@@ -3,7 +3,12 @@ import { deletePropertyTypeAction } from "@/app/admin/actions";
 import { AdminDeleteSubmit } from "@/components/admin/admin-delete-submit";
 import { getPropertyTypes } from "@/lib/admin-cms";
 
-export default async function AdminPropertyTypesPage() {
+export default async function AdminPropertyTypesPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { error } = await searchParams;
   const propertyTypes = await getPropertyTypes({ includeInactive: true });
 
   return (
@@ -20,6 +25,13 @@ export default async function AdminPropertyTypesPage() {
           Ajouter un type de propriété
         </Link>
       </div>
+
+      {error === "in-use" ? (
+        <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          Ce type de propriété est encore utilisé par une ou plusieurs annonces : modifiez d&apos;abord ces annonces, puis
+          supprimez-le.
+        </p>
+      ) : null}
 
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="overflow-x-auto">

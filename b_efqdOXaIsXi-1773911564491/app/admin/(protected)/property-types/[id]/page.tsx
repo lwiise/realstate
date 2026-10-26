@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TaxonomyForm } from "@/components/admin/taxonomy-form";
 import { TranslationStatus } from "@/components/admin/translation-status";
-import { getMediaAssets, getPropertyTypes } from "@/lib/admin-cms";
+import { getMediaLibrary, getPropertyTypes } from "@/lib/admin-cms";
 
 interface AdminEditPropertyTypePageProps {
   params: Promise<{ id: string }>;
@@ -14,7 +14,7 @@ export default async function AdminEditPropertyTypePage({
   const { id } = await params;
   const [propertyTypes, mediaAssets] = await Promise.all([
     getPropertyTypes({ includeInactive: true }),
-    getMediaAssets(),
+    getMediaLibrary(),
   ]);
   const propertyType = propertyTypes.find(
     (item) => item.id === Number(id)
@@ -39,7 +39,7 @@ export default async function AdminEditPropertyTypePage({
         </Link>
       </div>
 
-      <TranslationStatus entityType="property-type" entityId={id} redirectTo={`/admin/property-types/${id}`} />
+      <TranslationStatus entityType="property-type" entityId={id} />
 
       <TaxonomyForm mode="property" item={propertyType} mediaAssets={mediaAssets} />
     </div>

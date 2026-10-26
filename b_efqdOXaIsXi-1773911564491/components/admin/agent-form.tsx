@@ -1,16 +1,17 @@
 import { saveAgentAction } from "@/app/admin/actions";
+import { AdminForm } from "@/components/admin/admin-form";
 import { AdminFormSubmit } from "@/components/admin/admin-form-submit";
 import { ImageInput } from "@/components/admin/image-input";
-import type { Agent, MediaAsset } from "@/lib/cms-types";
+import type { Agent, MediaLibraryItem } from "@/lib/cms-types";
 
 interface AgentFormProps {
   agent?: Agent;
-  mediaAssets: MediaAsset[];
+  mediaAssets: MediaLibraryItem[];
 }
 
 export function AgentForm({ agent, mediaAssets }: AgentFormProps) {
   return (
-    <form action={saveAgentAction} className="space-y-8">
+    <AdminForm action={saveAgentAction} className="space-y-8">
       {agent ? <input type="hidden" name="id" value={agent.id} /> : null}
 
       <section className="rounded-xl border border-border bg-card p-6">
@@ -125,6 +126,6 @@ export function AgentForm({ agent, mediaAssets }: AgentFormProps) {
       </section>
 
       <AdminFormSubmit label="Enregistrer l’agent" />
-    </form>
+    </AdminForm>
   );
 }

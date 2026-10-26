@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -66,6 +67,32 @@ const settingsLinks = [
 
 export function AdminShell({ siteName, userName, children }: AdminShellProps) {
   const pathname = usePathname();
+
+  // Browsers change a focused number field when the mouse wheel / trackpad scrolls over
+  // it (e.g. a surface of 300 silently became 299.45 while scrolling down the form).
+  // Dropping focus first makes the wheel scroll the page instead of editing the value.
+  // Arrow Up/Down do the same while the field has focus (e.g. pressing ↓ to scroll the
+  // page), so they are disabled too; values are only changed by typing.
+  useEffect(() => {
+    const isFocusedNumberField = (target: EventTarget | null): target is HTMLInputElement =>
+      target instanceof HTMLInputElement && target.type === "number" && target === document.activeElement;
+    const onWheel = (event: WheelEvent) => {
+      if (isFocusedNumberField(event.target)) {
+        event.target.blur();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.key === "ArrowUp" || event.key === "ArrowDown") && isFocusedNumberField(event.target)) {
+        event.preventDefault();
+      }
+    };
+    document.addEventListener("wheel", onWheel, { passive: true, capture: true });
+    document.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => {
+      document.removeEventListener("wheel", onWheel, { capture: true });
+      document.removeEventListener("keydown", onKeyDown, { capture: true });
+    };
+  }, []);
 
   return (
     <SidebarProvider>

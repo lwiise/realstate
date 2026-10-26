@@ -1,14 +1,15 @@
 import { savePageContentAction } from "@/app/admin/actions";
+import { AdminForm } from "@/components/admin/admin-form";
 import { AdminFormSubmit } from "@/components/admin/admin-form-submit";
 import { ImageInput } from "@/components/admin/image-input";
 import { ImageListInput } from "@/components/admin/image-list-input";
 import { ObjectListInput } from "@/components/admin/object-list-input";
 import { StringListInput } from "@/components/admin/string-list-input";
-import type { MediaAsset, PageKey, PageRecord } from "@/lib/cms-types";
+import type { AnyPageRecord, MediaLibraryItem, PageKey, PageRecord } from "@/lib/cms-types";
 
 interface PageContentFormProps {
-  page: PageRecord<PageKey>;
-  mediaAssets: MediaAsset[];
+  page: AnyPageRecord;
+  mediaAssets: MediaLibraryItem[];
 }
 
 function SeoFields({
@@ -16,7 +17,7 @@ function SeoFields({
   mediaAssets,
 }: {
   page: PageRecord<PageKey>;
-  mediaAssets: MediaAsset[];
+  mediaAssets: MediaLibraryItem[];
 }) {
   return (
     <section className="rounded-xl border border-border bg-card p-6">
@@ -69,7 +70,7 @@ function HeroFields({
     description: string;
     backgroundImage: string;
   };
-  mediaAssets: MediaAsset[];
+  mediaAssets: MediaLibraryItem[];
 }) {
   return (
     <section className="rounded-xl border border-border bg-card p-6">
@@ -123,7 +124,7 @@ function HeroFields({
 
 export function PageContentForm({ page, mediaAssets }: PageContentFormProps) {
   return (
-    <form action={savePageContentAction} className="space-y-8">
+    <AdminForm action={savePageContentAction} className="space-y-8">
       <input type="hidden" name="pageKey" value={page.pageKey} />
 
       {page.pageKey === "home" ? (
@@ -436,7 +437,7 @@ export function PageContentForm({ page, mediaAssets }: PageContentFormProps) {
                 fields={[
                   { key: "title", label: "Titre" },
                   { key: "description", label: "Description" },
-                  { key: "image", label: "URL de l’image", type: "url" },
+                  { key: "image", label: "URL de l’image", type: "text" },
                 ]}
               />
               <div className="grid gap-4 md:grid-cols-2">
@@ -521,6 +522,6 @@ export function PageContentForm({ page, mediaAssets }: PageContentFormProps) {
       <SeoFields page={page} mediaAssets={mediaAssets} />
 
       <AdminFormSubmit label="Enregistrer le contenu de la page" />
-    </form>
+    </AdminForm>
   );
 }

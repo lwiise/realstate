@@ -31,6 +31,15 @@ async function readTranslationMeta(entityType: string, entityId: string | number
   return localCms.getTranslationMeta(entityType, entityId);
 }
 
+/** Lookup over every entity's translation meta, loaded with ONE query (bulk admin tools). */
+async function readAllTranslationMeta(): Promise<(entityType: string, entityId: string | number) => TranslationMeta | null> {
+  if (isRemoteDatabaseConfigured()) {
+    const all = await remoteCms.getAllTranslationMetaRemote();
+    return (entityType, entityId) => all.get(`${entityType}:${String(entityId)}`) ?? null;
+  }
+  return (entityType, entityId) => localCms.getTranslationMeta(entityType, entityId);
+}
+
 async function writeTranslation(
   entityType: string,
   entityId: string | number,
@@ -64,10 +73,10 @@ function buildSourcePayload(
 ): TranslationPayload {
   switch (entityType) {
     case "property":
+      // Neighbourhood and address are place names ("Californie", "Malabata"): they are
+      // never sent to the model, so they can't come back "translated" (e.g. "California").
       return {
         title: entity.title,
-        neighborhood: entity.neighborhood,
-        fullAddress: entity.fullAddress,
         shortDescription: entity.shortDescription,
         longDescription: entity.longDescription,
         features: entity.features,
@@ -152,6 +161,18 @@ function flattenTranslatable(source: TranslationPayload): Record<string, string>
 }
 
 /**
+ * The numbers in a text, normalized so "1 500 000" == "1,500,000" and "120,5" == "120.5".
+ * Used to reject a translation that changed a figure (a converted surface, a different
+ * room count, a rounded price...).
+ */
+function numberSignature(text: string) {
+  return (text.replace(/(\d)[\s\u00a0\u202f.,](?=\d{3}(?!\d))/g, "$1").match(/\d+(?:[.,]\d+)?/g) ?? [])
+    .map((value) => value.replace(",", "."))
+    .sort()
+    .join("|");
+}
+
+/**
  * Rebuilds the original nested structure, replacing each translatable leaf with the English
  * value from the flat map (matched by the same path) when present & non-empty; otherwise
  * keeps the French source. skipKeys / numbers / booleans always come from the source — so
@@ -166,7 +187,11 @@ function applyFlatTranslations(
   if (typeof value === "string") {
     if (skipKeys.has(key ?? "")) return value;
     const translated = flat[path];
-    return typeof translated === "string" && translated.trim().length > 0 ? translated : value;
+    return typeof translated === "string" &&
+      translated.trim().length > 0 &&
+      numberSignature(translated) === numberSignature(value)
+      ? translated
+      : value;
   }
   if (Array.isArray(value)) {
     if (skipKeys.has(key ?? "")) return value;
@@ -195,10 +220,88 @@ async function safeUpsert(
   }
 }
 
+/**
+ * English payload to keep while a new translation is pending or after one failed. An
+ * up-to-date translation is always kept. An outdated one is kept for site texts, but
+ * dropped for listings: their facts must never be shown out of date, so the English
+ * page falls back to the current French until the new translation is stored.
+ */
+function payloadToKeep(
+  entityType: TranslatableEntityType,
+  existing: TranslationMeta | null,
+  sourceHash: string
+): TranslationPayload {
+  if (!existing?.payload) return {};
+  const upToDate = existing.status === "translated" && existing.sourceHash === sourceHash;
+  return upToDate || entityType !== "property" ? existing.payload : {};
+}
+
+// Big entities (a whole page) are split and translated in parallel: each request stays
+// small and fast, so the total fits in the serverless time limit.
+const MAX_CHUNK_CHARS = 2500;
+
+function chunkFlatMap(flat: Record<string, string>) {
+  const chunks: Array<Record<string, string>> = [];
+  let current: Record<string, string> = {};
+  let size = 0;
+  for (const [key, value] of Object.entries(flat)) {
+    const entrySize = key.length + value.length;
+    if (size > 0 && size + entrySize > MAX_CHUNK_CHARS) {
+      chunks.push(current);
+      current = {};
+      size = 0;
+    }
+    current[key] = value;
+    size += entrySize;
+  }
+  if (size > 0) chunks.push(current);
+  return chunks;
+}
+
+async function translateFlatMap(flat: Record<string, string>) {
+  const results = await Promise.allSettled(chunkFlatMap(flat).map((chunk) => translateJsonFrToEn(chunk)));
+  const translated: Record<string, unknown> = {};
+  let firstError: unknown = null;
+  for (const result of results) {
+    if (result.status === "fulfilled") Object.assign(translated, result.value);
+    else firstError ??= result.reason;
+  }
+  return { translated, error: firstError };
+}
+
 export interface SyncResult {
   status: TranslationStatus;
   skipped: boolean;
   error?: string;
+}
+
+/**
+ * Fast step for admin saves: tells whether the English version must be regenerated and,
+ * if so, flags it "needs_translation" immediately (with the payload rules above), so the
+ * admin badge and the English pages are right while the slow AI call runs after the
+ * response. Never throws.
+ */
+export async function markTranslationPending(
+  entityType: TranslatableEntityType,
+  entityId: string | number,
+  entity: Record<string, unknown>
+): Promise<boolean> {
+  try {
+    const sourceHash = computeSourceHash(buildSourcePayload(entityType, entity));
+    const existing = await readTranslationMeta(entityType, entityId).catch(() => null);
+    if (existing?.status === "translated" && existing.sourceHash === sourceHash) {
+      return false;
+    }
+    if (existing?.status !== "needs_translation" || existing.sourceHash !== sourceHash) {
+      await safeUpsert(entityType, entityId, payloadToKeep(entityType, existing, sourceHash), {
+        sourceHash,
+        status: "needs_translation",
+      });
+    }
+    return true;
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -212,28 +315,40 @@ export async function syncEntityTranslation(
   entity: Record<string, unknown>,
   options?: { force?: boolean }
 ): Promise<SyncResult> {
+  let sourceHash = "";
+  let existing: TranslationMeta | null = null;
   try {
     const source = buildSourcePayload(entityType, entity);
-    const sourceHash = computeSourceHash(source);
-
-    const existing = await readTranslationMeta(entityType, entityId).catch(() => null);
+    sourceHash = computeSourceHash(source);
+    existing = await readTranslationMeta(entityType, entityId).catch(() => null);
 
     if (!options?.force && existing?.status === "translated" && existing.sourceHash === sourceHash) {
       return { status: "translated", skipped: true };
     }
 
-    // No API key (e.g. local dev / not configured): keep any prior English, flag for retry.
+    // No API key (e.g. local dev / not configured): flag for a later retry.
     if (!isGeminiConfigured()) {
-      await safeUpsert(entityType, entityId, existing?.payload ?? {}, {
+      await safeUpsert(entityType, entityId, payloadToKeep(entityType, existing, sourceHash), {
         sourceHash,
         status: "needs_translation",
       });
       return { status: "needs_translation", skipped: false };
     }
 
-    const flat = flattenTranslatable(source);
-    const translatedFlat = await translateJsonFrToEn(flat);
-    const merged = applyFlatTranslations(source, translatedFlat) as TranslationPayload;
+    const { translated, error } = await translateFlatMap(flattenTranslatable(source));
+    const merged = applyFlatTranslations(source, translated) as TranslationPayload;
+    if (error) {
+      // Some parts failed: keep what was translated (the rest shows the French) and flag
+      // the entity so the admin can retry it.
+      await safeUpsert(entityType, entityId, Object.keys(translated).length > 0 ? merged : payloadToKeep(entityType, existing, sourceHash), {
+        sourceHash,
+        status: "failed",
+      });
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[translation] Translation partly failed for ${entityType}#${entityId}:`, message);
+      return { status: "failed", skipped: false, error: message };
+    }
+
     await writeTranslation(entityType, entityId, merged, {
       sourceHash,
       status: "translated",
@@ -241,17 +356,12 @@ export async function syncEntityTranslation(
     return { status: "translated", skipped: false };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(`[translation] Gemini translation failed for ${entityType}#${entityId}:`, message);
-    // Preserve any previously-stored English; just flag it so a retry can pick it up.
-    try {
-      const existing = await readTranslationMeta(entityType, entityId).catch(() => null);
-      const source = buildSourcePayload(entityType, entity);
-      await safeUpsert(entityType, entityId, existing?.payload ?? {}, {
-        sourceHash: computeSourceHash(source),
+    console.error(`[translation] Translation failed for ${entityType}#${entityId}:`, message);
+    if (sourceHash) {
+      await safeUpsert(entityType, entityId, payloadToKeep(entityType, existing, sourceHash), {
+        sourceHash,
         status: "failed",
       });
-    } catch {
-      // ignore — never throw out of the translation step
     }
     return { status: "failed", skipped: false, error: message };
   }
@@ -319,14 +429,13 @@ export async function getTranslationOverview(): Promise<TranslationOverview> {
   let translated = 0;
   let pending = 0;
   let failed = 0;
-  await Promise.all(
-    entities.map(async (ref) => {
-      const meta = await readTranslationMeta(ref.entityType, ref.entityId).catch(() => null);
-      if (meta?.status === "translated") translated += 1;
-      else if (meta?.status === "failed") failed += 1;
-      else pending += 1;
-    })
-  );
+  const lookup = await readAllTranslationMeta().catch(() => () => null);
+  for (const ref of entities) {
+    const meta = lookup(ref.entityType, ref.entityId);
+    if (meta?.status === "translated") translated += 1;
+    else if (meta?.status === "failed") failed += 1;
+    else pending += 1;
+  }
   return { total: entities.length, translated, pending, failed, geminiConfigured: isGeminiConfigured() };
 }
 
@@ -343,13 +452,11 @@ export interface PendingEntityRef {
  */
 export async function getPendingEntities(): Promise<PendingEntityRef[]> {
   try {
-    const entities = await listTranslatableEntities();
-    const checked = await Promise.all(
-      entities.map(async (ref) => {
-        const meta = await readTranslationMeta(ref.entityType, ref.entityId).catch(() => null);
-        return { ref, translated: meta?.status === "translated" };
-      })
-    );
+    const [entities, lookup] = await Promise.all([listTranslatableEntities(), readAllTranslationMeta()]);
+    const checked = entities.map((ref) => ({
+      ref,
+      translated: lookup(ref.entityType, ref.entityId)?.status === "translated",
+    }));
     return checked
       .filter((entry) => !entry.translated)
       .map((entry) => ({
@@ -388,13 +495,11 @@ export async function translatePendingBatch(limit = 6): Promise<TranslateBatchRe
   }
 
   try {
-    const entities = await listTranslatableEntities();
-    const statuses = await Promise.all(
-      entities.map(async (ref) => {
-        const meta = await readTranslationMeta(ref.entityType, ref.entityId).catch(() => null);
-        return { ref, translated: meta?.status === "translated" };
-      })
-    );
+    const [entities, lookup] = await Promise.all([listTranslatableEntities(), readAllTranslationMeta()]);
+    const statuses = entities.map((ref) => ({
+      ref,
+      translated: lookup(ref.entityType, ref.entityId)?.status === "translated",
+    }));
     const pending = statuses.filter((entry) => !entry.translated).map((entry) => entry.ref);
     const batch = pending.slice(0, limit);
 

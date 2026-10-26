@@ -124,15 +124,25 @@ export async function ensureRemoteStorage() {
         throw error;
       }
 
-      const updateResult = await supabase.storage.updateBucket(bucket, {
-        public: true,
-        fileSizeLimit: getStorageFileSizeLimit(),
-      });
+      // Only fix the bucket when it isn't public. It used to be updated on every cold
+      // start, which reset any larger size limit set in the Supabase dashboard to 50MB
+      // (so bigger videos kept failing).
+      if (data && !data.public) {
+        const updateResult = await supabase.storage.updateBucket(bucket, {
+          public: true,
+          fileSizeLimit: data.file_size_limit ?? getStorageFileSizeLimit(),
+        });
 
-      if (updateResult.error) {
-        throw updateResult.error;
+        if (updateResult.error) {
+          throw updateResult.error;
+        }
       }
-    })();
+    })().catch((error) => {
+      // Don't remember a failure: one transient Storage error used to break every
+      // upload until the server instance was recycled.
+      globalThis.__cmsStorageInitPromise = undefined;
+      throw error;
+    });
   }
 
   await globalThis.__cmsStorageInitPromise;

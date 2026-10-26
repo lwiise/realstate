@@ -138,8 +138,8 @@ export function localizeProperty(property: Property, locale: Locale): Property {
     priceSuffix: property.priceSuffix
       ? pickStringOrNull(en.priceSuffix, property.priceSuffix)
       : property.priceSuffix,
-    neighborhood: pickString(en.neighborhood, property.neighborhood),
-    fullAddress: pickStringOrNull(en.fullAddress, property.fullAddress),
+    // neighborhood / fullAddress are place names: always shown exactly as entered (older
+    // stored translations may contain "translated" names such as "California").
     shortDescription: pickString(en.shortDescription, property.shortDescription),
     longDescription: pickString(en.longDescription, property.longDescription),
     features: pickArray(en.features, property.features),
@@ -147,6 +147,12 @@ export function localizeProperty(property: Property, locale: Locale): Property {
     seoDescription: pickStringOrNull(en.seoDescription, property.seoDescription),
     agent: property.agent ? localizeAgent(property.agent, locale) : property.agent,
   };
+}
+
+/** True when a listing has a stored English translation of its own text. */
+export function hasEnglishTranslation(property: Property) {
+  const en = storedEn(property);
+  return typeof en.title === "string" && en.title.trim().length > 0;
 }
 
 export function localizeProperties(properties: Property[], locale: Locale) {

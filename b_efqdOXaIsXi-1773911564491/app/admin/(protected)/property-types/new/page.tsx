@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { TaxonomyForm } from "@/components/admin/taxonomy-form";
-import { getMediaAssets } from "@/lib/admin-cms";
+import { getMediaLibrary } from "@/lib/admin-cms";
 
 export default async function AdminNewPropertyTypePage() {
-  const mediaAssets = await getMediaAssets();
+  const mediaAssets = await getMediaLibrary();
 
   return (
     <div className="space-y-6">

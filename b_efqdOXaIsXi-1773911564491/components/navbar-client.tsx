@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
-import { useState } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { ChevronDown, Menu, X } from "lucide-react";
 import type { Locale, NavigationSettings } from "@/lib/cms-types";
 import { localizePath, stripLocalePrefix, switchLocalePath } from "@/lib/i18n";
-import { imageSrc } from "@/lib/data";
+import { SiteImage } from "@/components/site-image";
 
 interface NavbarClientProps {
   navigation: NavigationSettings;
@@ -23,8 +22,20 @@ export function NavbarClient({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const search = searchParams.toString();
+
+  // Escape closes the menus.
+  useEffect(() => {
+    if (!mobileMenuOpen && !languageOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+        setLanguageOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen, languageOpen]);
+
   const currentLanguageLabel = locale === "fr" ? "Français" : "English";
 
   const handleNavClick = (href: string) => {
@@ -35,21 +46,14 @@ export function NavbarClient({
     }
   };
 
-  const handleLanguageChange = (
-    event: React.MouseEvent<HTMLAnchorElement>,
-    target: Locale,
-    href: string
-  ) => {
+  // The query string is read at click time (keeps e.g. listing filters when switching
+  // language) instead of through useSearchParams, which would stop the pages from being
+  // prerendered.
+  const handleLanguageChange = (event: React.MouseEvent<HTMLAnchorElement>, target: Locale) => {
     event.preventDefault();
     setLanguageOpen(false);
     setMobileMenuOpen(false);
-    if (typeof document !== "undefined") {
-      const oneYear = 60 * 60 * 24 * 365;
-      document.cookie = `site-locale=${target}; path=/; max-age=${oneYear}; samesite=lax`;
-    }
-    if (typeof window !== "undefined") {
-      window.location.assign(href);
-    }
+    window.location.assign(switchLocalePath(pathname, window.location.search.replace(/^\?/, ""), target));
   };
 
   const languageOptions: Array<{ locale: Locale; label: string }> = [
@@ -64,8 +68,8 @@ export function NavbarClient({
       <nav className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-20">
           <Link href={localizePath("/", locale)} className="flex items-center gap-3 h-full">
-            <Image
-              src={imageSrc(navigation.logoUrl, "/logo-mdk.png")}
+            <SiteImage
+              src={navigation.logoUrl || "/logo-mdk.png"}
               alt={navigation.logoAlt}
               width={115}
               height={86}
@@ -106,14 +110,12 @@ export function NavbarClient({
             {languageOpen ? (
               <div className="absolute right-0 mt-2 w-40 overflow-hidden rounded-md border border-border bg-white shadow-lg">
                 {languageOptions.map((option) => {
-                  const targetHref = switchLocalePath(pathname, search, option.locale);
+                  const targetHref = switchLocalePath(pathname, "", option.locale);
                   return (
                     <a
                       key={option.locale}
                       href={targetHref}
-                      onClick={(event) =>
-                        handleLanguageChange(event, option.locale, targetHref)
-                      }
+                      onClick={(event) => handleLanguageChange(event, option.locale)}
                       className={`block px-4 py-3 text-sm transition-colors ${
                         locale === option.locale
                           ? "bg-gold text-black"
@@ -129,16 +131,22 @@ export function NavbarClient({
           </div>
 
           <button
+            type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="md:hidden text-black p-2"
-            aria-label={mobileMenuOpen ? "Fermer le menu" : "Ouvrir le menu"}
+            aria-expanded={mobileMenuOpen}
+            aria-label={
+              mobileMenuOpen
+                ? locale === "en" ? "Close menu" : "Fermer le menu"
+                : locale === "en" ? "Open menu" : "Ouvrir le menu"
+            }
           >
             {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
           </button>
         </div>
 
         {mobileMenuOpen && (
-          <div className="md:hidden py-4 border-t border-gray-200">
+          <div className="md:hidden max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain py-4 border-t border-gray-200">
             <div className="flex flex-col gap-4">
               {navigation.links
                 .filter((link) => link.isEnabled)
@@ -161,14 +169,12 @@ export function NavbarClient({
                 </p>
                 <div className="grid grid-cols-2 overflow-hidden rounded-md border border-border">
                   {languageOptions.map((option) => {
-                    const targetHref = switchLocalePath(pathname, search, option.locale);
+                    const targetHref = switchLocalePath(pathname, "", option.locale);
                     return (
                       <a
                         key={option.locale}
                         href={targetHref}
-                        onClick={(event) =>
-                          handleLanguageChange(event, option.locale, targetHref)
-                        }
+                        onClick={(event) => handleLanguageChange(event, option.locale)}
                         className={`px-4 py-3 text-center text-sm font-medium ${
                           locale === option.locale
                             ? "bg-gold text-black"

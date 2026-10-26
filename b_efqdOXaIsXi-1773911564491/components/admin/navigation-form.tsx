@@ -1,17 +1,18 @@
 import { saveNavigationAction } from "@/app/admin/actions";
+import { AdminForm } from "@/components/admin/admin-form";
 import { AdminFormSubmit } from "@/components/admin/admin-form-submit";
 import { ImageInput } from "@/components/admin/image-input";
 import { ObjectListInput } from "@/components/admin/object-list-input";
-import type { MediaAsset, NavigationSettings } from "@/lib/cms-types";
+import type { MediaLibraryItem, NavigationSettings } from "@/lib/cms-types";
 
 interface NavigationFormProps {
   navigation: NavigationSettings;
-  mediaAssets: MediaAsset[];
+  mediaAssets: MediaLibraryItem[];
 }
 
 export function NavigationForm({ navigation, mediaAssets }: NavigationFormProps) {
   return (
-    <form action={saveNavigationAction} className="space-y-8">
+    <AdminForm action={saveNavigationAction} className="space-y-8">
       <section className="rounded-xl border border-border bg-card p-6">
         <h2 className="font-serif text-2xl text-foreground">Identité visuelle</h2>
         <div className="mt-6 grid gap-6">
@@ -46,7 +47,7 @@ export function NavigationForm({ navigation, mediaAssets }: NavigationFormProps)
             }))}
             fields={[
               { key: "label", label: "Libellé" },
-              { key: "href", label: "Lien", type: "url", placeholder: "/buy ou /#about" },
+              { key: "href", label: "Lien", type: "text", placeholder: "/buy ou /#about" },
               { key: "isEnabled", label: "Activé", type: "checkbox" },
             ]}
           />
@@ -54,6 +55,6 @@ export function NavigationForm({ navigation, mediaAssets }: NavigationFormProps)
       </section>
 
       <AdminFormSubmit label="Enregistrer la navigation" />
-    </form>
+    </AdminForm>
   );
 }

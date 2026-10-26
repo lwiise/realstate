@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TaxonomyForm } from "@/components/admin/taxonomy-form";
 import { TranslationStatus } from "@/components/admin/translation-status";
-import { getMediaAssets, getTransactionTypes } from "@/lib/admin-cms";
+import { getMediaLibrary, getTransactionTypes } from "@/lib/admin-cms";
 
 interface AdminEditTransactionTypePageProps {
   params: Promise<{ id: string }>;
@@ -14,7 +14,7 @@ export default async function AdminEditTransactionTypePage({
   const { id } = await params;
   const [transactionTypes, mediaAssets] = await Promise.all([
     getTransactionTypes({ includeInactive: true }),
-    getMediaAssets(),
+    getMediaLibrary(),
   ]);
   const transactionType = transactionTypes.find(
     (item) => item.id === Number(id)
@@ -39,7 +39,7 @@ export default async function AdminEditTransactionTypePage({
         </Link>
       </div>
 
-      <TranslationStatus entityType="transaction-type" entityId={id} redirectTo={`/admin/transaction-types/${id}`} />
+      <TranslationStatus entityType="transaction-type" entityId={id} />
 
       <TaxonomyForm
         mode="transaction"

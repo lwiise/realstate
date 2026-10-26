@@ -16,6 +16,11 @@ export type {
 const DEFAULT_CURRENCY = "MAD";
 const DEFAULT_CURRENCY_LOCALE = "fr-MA";
 
+/** Singular/plural label for a count ("1 chambre", "2 chambres"). */
+export function pluralize(count: number, singular: string, plural: string) {
+  return count === 1 ? singular : plural;
+}
+
 export function formatPrice(
   price: number,
   priceSuffix?: string | null,
@@ -25,7 +30,10 @@ export function formatPrice(
   const amount = Number.isFinite(price) ? price : 0;
   const safeLocale = locale && locale.trim() ? locale.trim() : DEFAULT_CURRENCY_LOCALE;
   const safeCurrency = currency && currency.trim() ? currency.trim().toUpperCase() : DEFAULT_CURRENCY;
-  const suffix = priceSuffix ?? "";
+  // "/mois" stays glued to the amount ("8 500 MAD/mois"); a word suffix such as the
+  // English "per month" gets a space instead of rendering "8,500 MADper month".
+  const rawSuffix = priceSuffix?.trim() ?? "";
+  const suffix = /^[\p{L}\p{N}]/u.test(rawSuffix) ? ` ${rawSuffix}` : rawSuffix;
 
   try {
     const formatted = new Intl.NumberFormat(safeLocale, {
@@ -46,25 +54,26 @@ export function formatPrice(
   }
 }
 
-export function formatArea(area?: number | null, areaUnit?: string | null) {
+/**
+ * Surface exactly as entered (300 -> "300 m²", 120.5 -> "120,5 m²" / "120.5 m²").
+ * Every surface on this site is in m²: the admin form used to default to "sqft", so
+ * listings saved without touching that select were shown in "pi²" although the number
+ * typed was in m². The stored unit is therefore no longer used for display.
+ */
+export function formatArea(area?: number | null, _areaUnit?: string | null, locale: "fr" | "en" = "fr") {
   if (area == null || !Number.isFinite(area)) return null;
-  const unit = (areaUnit ?? "sqft").trim();
-  const unitLabels: Record<string, string> = {
-    sqft: "pi²",
-    "sq ft": "pi²",
-    sqm: "m²",
-    "sq m": "m²",
-    m2: "m²",
-    "m²": "m²",
-  };
-  const normalizedUnit = unit.toLowerCase();
   let value: string;
   try {
-    value = area.toLocaleString("fr-FR");
+    value = new Intl.NumberFormat(locale === "en" ? "en-US" : "fr-FR", { maximumFractionDigits: 2 }).format(area);
   } catch {
     value = String(area);
   }
-  return `${value} ${unitLabels[normalizedUnit] ?? unit}`;
+  return `${value} m²`;
+}
+
+/** tel: link with only the dialable characters: "+212 6 12-34-56" -> "tel:+2126123456". */
+export function telHref(phone?: string | null) {
+  return `tel:${(phone ?? "").replace(/[^\d+]/g, "")}`;
 }
 
 export function buildWhatsAppLink(phone: string | null | undefined, message: string) {
@@ -80,4 +89,35 @@ export function buildWhatsAppLink(phone: string | null | undefined, message: str
 export function imageSrc(url?: string | null, fallback = "/placeholder.jpg") {
   const trimmed = typeof url === "string" ? url.trim() : "";
   return trimmed || fallback;
+}
+
+// Hosts the image optimizer may fetch from. Must stay in sync with images.remotePatterns
+// in next.config.mjs: an image from any other host is served as-is, because the
+// optimizer would reject it and the picture would break.
+const SUPABASE_STORAGE_HOST = (() => {
+  try {
+    return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+})();
+const OPTIMIZABLE_IMAGE_HOSTS = [/^images\.unsplash\.com$/i, /^cdn\.pixabay\.com$/i];
+
+function isSupabaseStorageHost(hostname: string) {
+  const host = hostname.toLowerCase();
+  return SUPABASE_STORAGE_HOST ? host === SUPABASE_STORAGE_HOST : /(^|\.)supabase\.co$/.test(host);
+}
+
+/** True when next/image can serve a resized copy of this image (cards, thumbnails...). */
+export function canOptimizeImage(src: string) {
+  if (/\.svg($|[?#])/i.test(src)) return false;
+  if (src.startsWith("/")) return !src.startsWith("//");
+  try {
+    const url = new URL(src);
+    if (url.protocol !== "https:") return false;
+    if (isSupabaseStorageHost(url.hostname)) return url.pathname.startsWith("/storage/v1/object/public/");
+    return OPTIMIZABLE_IMAGE_HOSTS.some((host) => host.test(url.hostname));
+  } catch {
+    return false;
+  }
 }

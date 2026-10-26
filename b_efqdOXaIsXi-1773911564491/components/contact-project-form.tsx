@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { Locale } from "@/lib/cms-types";
+import { submitInquiry } from "@/lib/inquiry-client";
 
 const serviceOptions = [
   "Louer votre bien",
@@ -25,6 +26,7 @@ export function ContactProjectForm({ sourcePage, locale = "fr" }: ContactProject
   const [phone, setPhone] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   const canContinue = Boolean(selectedService && message.trim());
   const canSubmit = Boolean(selectedService && message.trim() && name.trim() && phone.trim());
@@ -67,24 +69,23 @@ export function ContactProjectForm({ sourcePage, locale = "fr" }: ContactProject
     }
 
     setIsSubmitting(true);
+    setSubmitError("");
 
-    const response = await fetch("/api/inquiries", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+    const result = await submitInquiry(
+      {
         name: name.trim(),
         email: email.trim(),
         phone: phone.trim(),
         message: `${locale === "en" ? "Selected option" : "Option choisie"} : ${selectedServiceLabel}\n\n${message.trim()}`,
         sourcePage,
-      }),
-    });
+      },
+      locale
+    );
 
     setIsSubmitting(false);
 
-    if (!response.ok) {
+    if (!result.ok) {
+      setSubmitError(result.message);
       return;
     }
 
@@ -151,6 +152,7 @@ export function ContactProjectForm({ sourcePage, locale = "fr" }: ContactProject
           <div>
             <textarea
               id="project-message"
+              aria-label={text.messagePlaceholder}
               rows={8}
               required
               value={message}
@@ -176,6 +178,7 @@ export function ContactProjectForm({ sourcePage, locale = "fr" }: ContactProject
               <span className="text-sm font-semibold text-slate-700">{text.fullName}</span>
               <input
                 type="text"
+                autoComplete="name"
                 required
                 value={name}
                 onChange={(event) => setName(event.target.value)}
@@ -188,6 +191,7 @@ export function ContactProjectForm({ sourcePage, locale = "fr" }: ContactProject
               <span className="text-sm font-semibold text-slate-700">{text.phone}</span>
               <input
                 type="tel"
+                autoComplete="tel"
                 required
                 value={phone}
                 onChange={(event) => setPhone(event.target.value)}
@@ -201,6 +205,7 @@ export function ContactProjectForm({ sourcePage, locale = "fr" }: ContactProject
             <span className="text-sm font-semibold text-slate-700">{text.email}</span>
             <input
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               className="h-14 w-full rounded-sm border border-slate-300 bg-white px-4 text-base text-slate-800 outline-none transition-colors focus:border-slate-500"
@@ -221,6 +226,11 @@ export function ContactProjectForm({ sourcePage, locale = "fr" }: ContactProject
         </div>
       )}
 
+      {submitError ? (
+        <p role="alert" className="border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {submitError}
+        </p>
+      ) : null}
       <div className="grid overflow-hidden rounded-md border border-slate-200 bg-white shadow-[0_18px_40px_-28px_rgba(15,23,42,0.25)] md:grid-cols-2">
         <button
           type="button"

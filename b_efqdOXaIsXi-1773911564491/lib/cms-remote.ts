@@ -52,13 +52,15 @@ type TranslationRow = {
   updated_at?: string | null;
 };
 
+type TranslationMap = Map<string, RemoteTranslationEntry>;
+
 // Loads EVERY stored English translation in a single query and indexes it by
-// "<entityType>:<entityId>". Memoized per request with React cache() so one page
-// render shares ONE query instead of one query per entity (the old N+1 that
-// serialized through the max:1 serverless pool and exhausted DB connections).
-// Never throws: tolerates the source_hash/status columns not existing yet, and
-// returns an empty map on any error so admin reads (which have no fallback) render.
-const getAllRemoteTranslations = cache(async (): Promise<Map<string, RemoteTranslationEntry>> => {
+// "<entityType>:<entityId>". Memoized with React cache(), which only dedupes inside a
+// page render — in Server Actions every call runs the query again. So each reader below
+// loads the map ONCE and attaches translations synchronously; never call this per row
+// (a property save used to run it hundreds of times through a 1-connection pool).
+// Tolerates the source_hash/status columns not existing yet.
+const getAllRemoteTranslations = cache(async (): Promise<TranslationMap> => {
   const map = new Map<string, RemoteTranslationEntry>();
   const ingest = (rows: TranslationRow[]) => {
     for (const row of rows) {
@@ -88,18 +90,29 @@ const getAllRemoteTranslations = cache(async (): Promise<Map<string, RemoteTrans
       );
       return map;
     } catch (error) {
-      console.warn("[cms-remote] getAllRemoteTranslations failed; serving without translations:", error);
-      return map;
+      // Throw rather than silently serving no English: a cached page rendered without its
+      // translations would show French on the English site until the next refresh,
+      // whereas a failed render keeps the previous good page in the cache.
+      console.warn("[cms-remote] getAllRemoteTranslations failed:", error);
+      throw error;
     }
   }
 });
 
-async function getContentTranslationRemote(
+function translationPayload(translations: TranslationMap, entityType: string, entityId: string | number) {
+  return translations.get(`${entityType}:${String(entityId)}`)?.payload ?? null;
+}
+
+function attachTranslation<T extends object>(
+  translations: TranslationMap,
   entityType: string,
-  entityId: string | number
-): Promise<TranslationPayload | null> {
-  const all = await getAllRemoteTranslations();
-  return all.get(`${entityType}:${String(entityId)}`)?.payload ?? null;
+  entityId: string | number,
+  value: T
+) {
+  return {
+    ...value,
+    translationEn: translationPayload(translations, entityType, entityId),
+  };
 }
 
 async function withTranslationRemote<T extends object>(
@@ -107,22 +120,16 @@ async function withTranslationRemote<T extends object>(
   entityId: string | number,
   value: T
 ) {
-  return {
-    ...value,
-    translationEn: await getContentTranslationRemote(entityType, entityId),
-  };
+  return attachTranslation(await getAllRemoteTranslations(), entityType, entityId, value);
 }
 
-async function withPropertyTranslationRemote(property: Property): Promise<Property> {
-  const [transactionTranslation, propertyTypeTranslation] = await Promise.all([
-    getContentTranslationRemote("transaction-type", property.transactionTypeId),
-    getContentTranslationRemote("property-type", property.propertyTypeId),
-  ]);
-  const translatedProperty = await withTranslationRemote("property", property.id, property);
-  const propertyPayload = translatedProperty.translationEn ?? {};
+function attachPropertyTranslation(translations: TranslationMap, property: Property): Property {
+  const transactionTranslation = translationPayload(translations, "transaction-type", property.transactionTypeId);
+  const propertyTypeTranslation = translationPayload(translations, "property-type", property.propertyTypeId);
+  const propertyPayload = translationPayload(translations, "property", property.id) ?? {};
 
   return {
-    ...translatedProperty,
+    ...property,
     translationEn: {
       ...propertyPayload,
       transactionType: typeof transactionTranslation?.label === "string"
@@ -135,10 +142,19 @@ async function withPropertyTranslationRemote(property: Property): Promise<Proper
         ? transactionTranslation.priceSuffix
         : property.priceSuffix,
     },
-    agent: translatedProperty.agent
-      ? await withTranslationRemote("agent", translatedProperty.agent.id, translatedProperty.agent)
-      : translatedProperty.agent,
+    agent: property.agent
+      ? attachTranslation(translations, "agent", property.agent.id, property.agent)
+      : property.agent,
   };
+}
+
+/** Runs a row query and loads the translation map alongside it (one query each). */
+async function queryWithTranslations<T extends Record<string, unknown>>(text: string, values?: unknown[]) {
+  const [rows, translations] = await Promise.all([
+    queryRemoteRows<T>(text, values),
+    getAllRemoteTranslations(),
+  ]);
+  return { rows, translations };
 }
 
 export async function upsertContentTranslationRemote(
@@ -174,26 +190,66 @@ export async function upsertContentTranslationRemote(
   );
 }
 
-// Reads translation metadata (hash/status) + the stored payload from the shared
-// per-request map (one query for the whole request, see getAllRemoteTranslations).
+function toTranslationMeta(row?: TranslationRow): TranslationMeta {
+  return {
+    sourceHash: row?.source_hash ?? null,
+    status: (row?.status as TranslationStatus | undefined) ?? null,
+    updatedAt: toIsoStringOrNull(row?.updated_at),
+    payload: row ? parseJson<TranslationPayload | null>(row.data_json, null) : null,
+  };
+}
+
+// Reads one entity's translation metadata (hash/status) + stored payload with a fresh,
+// targeted query: the admin badge and the save flow must see the row as it is now, not
+// the per-request snapshot of every translation. Never throws.
 export async function getTranslationMetaRemote(
   entityType: string,
   entityId: string | number
 ): Promise<TranslationMeta> {
-  // Must never throw: getAllRemoteTranslations already degrades to an empty map on
-  // error, so admin pages render instead of crashing.
+  const values = [entityType, String(entityId)];
   try {
-    const entry = (await getAllRemoteTranslations()).get(`${entityType}:${String(entityId)}`);
-    return {
-      sourceHash: entry?.sourceHash ?? null,
-      status: entry?.status ?? null,
-      updatedAt: entry?.updatedAt ?? null,
-      payload: entry?.payload ?? null,
-    };
-  } catch (error) {
-    console.warn("[cms-remote] getTranslationMetaRemote failed:", error);
-    return { sourceHash: null, status: null, updatedAt: null, payload: null };
+    return toTranslationMeta(
+      await queryRemoteRow<TranslationRow>(
+        "SELECT entity_type, entity_id, data_json, source_hash, status, updated_at FROM content_translations WHERE entity_type = $1 AND entity_id = $2 AND locale = 'en'",
+        values
+      )
+    );
+  } catch {
+    // source_hash/status columns may not be migrated yet — retry with base columns only.
+    try {
+      return toTranslationMeta(
+        await queryRemoteRow<TranslationRow>(
+          "SELECT entity_type, entity_id, data_json, updated_at FROM content_translations WHERE entity_type = $1 AND entity_id = $2 AND locale = 'en'",
+          values
+        )
+      );
+    } catch (error) {
+      console.warn("[cms-remote] getTranslationMetaRemote failed:", error);
+      return toTranslationMeta(undefined);
+    }
   }
+}
+
+/** Every entity's translation metadata in one query (Translations page / bulk tools). */
+export async function getAllTranslationMetaRemote(): Promise<Map<string, TranslationMeta>> {
+  const all = await getAllRemoteTranslations();
+  return new Map(
+    [...all.entries()].map(([key, entry]) => [
+      key,
+      { sourceHash: entry.sourceHash, status: entry.status, updatedAt: entry.updatedAt, payload: entry.payload },
+    ])
+  );
+}
+
+// node-postgres returns Date objects for TIMESTAMPTZ columns; String(date) would give
+// "Mon Oct 26 2026 ..." instead of an ISO timestamp.
+function toIsoString(value: unknown) {
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
+function toIsoStringOrNull(value: unknown) {
+  return value == null ? null : toIsoString(value);
 }
 
 function mapBoolean(value: number | boolean | string | null | undefined) {
@@ -234,8 +290,8 @@ function mapAgent(row: Record<string, unknown>): Agent {
     sortOrder: Number(row.sort_order ?? 0),
     seoTitle: (row.seo_title as string | null) ?? null,
     seoDescription: (row.seo_description as string | null) ?? null,
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: toIsoString(row.created_at),
+    updatedAt: toIsoString(row.updated_at),
   };
 }
 
@@ -289,8 +345,8 @@ function mapProperty(row: RemotePropertyRow): Property {
           sortOrder: Number(row.agent_sort_order ?? 0),
           seoTitle: (row.agent_seo_title as string | null) ?? null,
           seoDescription: (row.agent_seo_description as string | null) ?? null,
-          createdAt: String(row.agent_created_at),
-          updatedAt: String(row.agent_updated_at),
+          createdAt: toIsoString(row.agent_created_at),
+          updatedAt: toIsoString(row.agent_updated_at),
         };
 
   return {
@@ -332,9 +388,9 @@ function mapProperty(row: RemotePropertyRow): Property {
     seoDescription: (row.seo_description as string | null) ?? null,
     ogImage: (row.og_image_url as string | null) ?? null,
     sortOrder: Number(row.sort_order ?? 0),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-    publishedAt: (row.published_at as string | null) ?? null,
+    createdAt: toIsoString(row.created_at),
+    updatedAt: toIsoString(row.updated_at),
+    publishedAt: toIsoStringOrNull(row.published_at),
   };
 }
 
@@ -608,7 +664,7 @@ export async function getPageContentRemote<TPageKey extends PageKey>(
     seoDescription: (row.seo_description as string | null) ?? null,
     ogImageUrl: (row.og_image_url as string | null) ?? null,
     content: parseJson<PageContentMap[TPageKey]>(row.content_json, getSeedPage(pageKey)),
-    updatedAt: String(row.updated_at),
+    updatedAt: toIsoString(row.updated_at),
   });
 }
 
@@ -643,7 +699,7 @@ export async function updatePageContentRemote<TPageKey extends PageKey>(
 }
 
 export async function getTransactionTypesRemote(options?: { includeInactive?: boolean }) {
-  const rows = await queryRemoteRows<Record<string, unknown>>(
+  const { rows, translations } = await queryWithTranslations<Record<string, unknown>>(
     `
       SELECT * FROM transaction_types
       ${options?.includeInactive ? "" : "WHERE is_active = TRUE"}
@@ -651,7 +707,7 @@ export async function getTransactionTypesRemote(options?: { includeInactive?: bo
     `
   );
 
-  return Promise.all(rows.map((row) => withTranslationRemote("transaction-type", Number(row.id), mapTransactionType(row))));
+  return rows.map((row) => attachTranslation(translations, "transaction-type", Number(row.id), mapTransactionType(row)));
 }
 
 export async function findTransactionTypeRemote(value?: string | null) {
@@ -738,7 +794,7 @@ export async function deleteTransactionTypeRemote(id: number) {
 }
 
 export async function getPropertyTypesRemote(options?: { includeInactive?: boolean }) {
-  const rows = await queryRemoteRows<Record<string, unknown>>(
+  const { rows, translations } = await queryWithTranslations<Record<string, unknown>>(
     `
       SELECT * FROM property_types
       ${options?.includeInactive ? "" : "WHERE is_active = TRUE"}
@@ -746,7 +802,7 @@ export async function getPropertyTypesRemote(options?: { includeInactive?: boole
     `
   );
 
-  return Promise.all(rows.map((row) => withTranslationRemote("property-type", Number(row.id), mapPropertyType(row))));
+  return rows.map((row) => attachTranslation(translations, "property-type", Number(row.id), mapPropertyType(row)));
 }
 
 export async function findPropertyTypeRemote(value?: string | null) {
@@ -817,7 +873,7 @@ export async function deletePropertyTypeRemote(id: number) {
 }
 
 export async function getAgentsRemote(options?: { includeUnpublished?: boolean }) {
-  const rows = await queryRemoteRows<Record<string, unknown>>(
+  const { rows, translations } = await queryWithTranslations<Record<string, unknown>>(
     `
       SELECT * FROM agents
       ${options?.includeUnpublished ? "" : "WHERE is_published = TRUE"}
@@ -825,7 +881,7 @@ export async function getAgentsRemote(options?: { includeUnpublished?: boolean }
     `
   );
 
-  return Promise.all(rows.map((row) => withTranslationRemote("agent", Number(row.id), mapAgent(row))));
+  return rows.map((row) => attachTranslation(translations, "agent", Number(row.id), mapAgent(row)));
 }
 
 export async function getAgentByIdRemote(id: number) {
@@ -911,7 +967,7 @@ export async function getPropertiesRemote(
   const { sql, values } = buildRemotePropertyWhere(filters, options?.includeDrafts ?? false);
   const limitSql =
     filters.limit != null ? `LIMIT $${values.push(Number(filters.limit))}` : "";
-  const rows = await queryRemoteRows<RemotePropertyRow>(
+  const { rows, translations } = await queryWithTranslations<RemotePropertyRow>(
     `
       ${propertySelectSql()}
       ${sql}
@@ -921,7 +977,13 @@ export async function getPropertiesRemote(
     values
   );
 
-  return Promise.all(rows.map((row) => withPropertyTranslationRemote(mapProperty(row))));
+  return rows.map((row) => attachPropertyTranslation(translations, mapProperty(row)));
+}
+
+/** id + slug of every listing (drafts included): enough to keep slugs unique. */
+export async function getPropertySlugsRemote() {
+  const rows = await queryRemoteRows<{ id: number; slug: string }>("SELECT id, slug FROM properties");
+  return rows.map((row) => ({ id: Number(row.id), slug: String(row.slug) }));
 }
 
 export async function getPropertyBySlugRemote(slug: string) {
@@ -932,17 +994,23 @@ export async function getPropertyBySlugRemote(slug: string) {
   const titlePlaceholders = titleCandidates
     .map((_, index) => `$${slugCandidates.length + index + 1}`)
     .join(", ");
+  // Public lookup: only published listings (drafts/archived must not be reachable by
+  // URL), and an exact slug match always wins over the legacy title match.
   const row = await queryRemoteRow<RemotePropertyRow>(
     `
       ${propertySelectSql()}
-      WHERE properties.slug IN (${slugPlaceholders})
-        OR LOWER(properties.title) IN (${titlePlaceholders})
+      WHERE properties.status = 'published'
+        AND (
+          properties.slug IN (${slugPlaceholders})
+          OR LOWER(properties.title) IN (${titlePlaceholders})
+        )
+      ORDER BY (properties.slug IN (${slugPlaceholders})) DESC, properties.id ASC
       LIMIT 1
     `,
     values
   );
 
-  return row ? withPropertyTranslationRemote(mapProperty(row)) : undefined;
+  return row ? attachPropertyTranslation(await getAllRemoteTranslations(), mapProperty(row)) : undefined;
 }
 
 export async function getPropertyByIdRemote(id: number) {
@@ -955,7 +1023,7 @@ export async function getPropertyByIdRemote(id: number) {
     [id]
   );
 
-  return row ? withPropertyTranslationRemote(mapProperty(row)) : undefined;
+  return row ? attachPropertyTranslation(await getAllRemoteTranslations(), mapProperty(row)) : undefined;
 }
 
 export async function getFeaturedPropertiesRemote(limit = 6) {
@@ -968,7 +1036,7 @@ export async function getSimilarPropertiesRemote(
   propertyTypeSlug: string,
   limit = 4
 ) {
-  const rows = await queryRemoteRows<RemotePropertyRow>(
+  const { rows, translations } = await queryWithTranslations<RemotePropertyRow>(
     `
       ${propertySelectSql()}
       WHERE properties.status = 'published'
@@ -983,7 +1051,7 @@ export async function getSimilarPropertiesRemote(
     [currentId, transactionTypeSlug, propertyTypeSlug, limit]
   );
 
-  return Promise.all(rows.map((row) => withPropertyTranslationRemote(mapProperty(row))));
+  return rows.map((row) => attachPropertyTranslation(translations, mapProperty(row)));
 }
 
 export async function getPropertyCitiesRemote(
@@ -1129,7 +1197,7 @@ export async function upsertPropertyRemote(
           seo_description = $26,
           og_image_url = $27,
           sort_order = $28,
-          published_at = $29,
+          published_at = CASE WHEN $5 = 'published' THEN COALESCE(properties.published_at, $29::timestamptz) ELSE NULL END,
           updated_at = $30,
           is_unavailable = $31
         WHERE id = $32
@@ -1179,7 +1247,7 @@ export async function getMediaAssetsRemote() {
     mimeType: String(row.mime_type),
     url: String(row.url),
     altText: (row.alt_text as string | null) ?? null,
-    createdAt: String(row.created_at),
+    createdAt: toIsoString(row.created_at),
   }));
 }
 
@@ -1258,7 +1326,7 @@ export async function getInquiriesRemote() {
     phone: String(row.phone),
     message: String(row.message),
     sourcePage: String(row.source_page),
-    createdAt: String(row.created_at),
+    createdAt: toIsoString(row.created_at),
   }));
 }
 

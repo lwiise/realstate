@@ -1,11 +1,11 @@
 import { NavigationForm } from "@/components/admin/navigation-form";
 import { TranslationStatus } from "@/components/admin/translation-status";
-import { getMediaAssets, getNavigationSettings } from "@/lib/admin-cms";
+import { getMediaLibrary, getNavigationSettings } from "@/lib/admin-cms";
 
 export default async function AdminNavigationPage() {
   const [navigation, mediaAssets] = await Promise.all([
     getNavigationSettings(),
-    getMediaAssets(),
+    getMediaLibrary(),
   ]);
 
   return (
@@ -15,7 +15,7 @@ export default async function AdminNavigationPage() {
         <h1 className="mt-2 font-serif text-3xl text-foreground">Paramètres de la navigation</h1>
       </div>
 
-      <TranslationStatus entityType="navigation-settings" entityId="1" redirectTo="/admin/navigation" />
+      <TranslationStatus entityType="navigation-settings" entityId="1" />
 
       <NavigationForm navigation={navigation} mediaAssets={mediaAssets} />
     </div>

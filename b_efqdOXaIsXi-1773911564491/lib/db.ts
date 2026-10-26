@@ -620,9 +620,9 @@ function seedDatabase(db: DatabaseSync) {
         insertPage.run({
           pageKey: record.pageKey,
           title: record.title,
-          seoTitle: record.seoTitle,
-          seoDescription: record.seoDescription,
-          ogImageUrl: record.ogImageUrl,
+          seoTitle: record.seoTitle ?? null,
+          seoDescription: record.seoDescription ?? null,
+          ogImageUrl: record.ogImageUrl ?? null,
           contentJson: toJson(record.content),
           updatedAt: timestamp,
         });

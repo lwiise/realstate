@@ -358,6 +358,9 @@ export interface MediaAsset {
   createdAt: string;
 }
 
+/** What the admin media pickers need (sent to the browser for every edit page). */
+export type MediaLibraryItem = Pick<MediaAsset, "id" | "title" | "url" | "mimeType">;
+
 export interface Inquiry {
   id: number;
   propertyId?: number | null;
@@ -381,6 +384,9 @@ export interface PropertyFilters {
   status?: ListingStatus;
   limit?: number;
 }
+
+/** A page record whose `content` type follows its `pageKey` (narrows on pageKey checks). */
+export type AnyPageRecord = { [K in PageKey]: PageRecord<K> }[PageKey];
 
 export interface PageRecord<TPageKey extends PageKey = PageKey> extends TranslatableRecord {
   pageKey: TPageKey;

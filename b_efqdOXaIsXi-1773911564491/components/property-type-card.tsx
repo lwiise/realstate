@@ -1,5 +1,5 @@
 import Link from "next/link";
-import Image from "next/image";
+import { SiteImage } from "@/components/site-image";
 import { ArrowRight } from "lucide-react";
 import type { Locale } from "@/lib/cms-types";
 
@@ -21,10 +21,11 @@ export function PropertyTypeCard({ propertyType, count, href, locale = "fr" }: P
 
   return (
     <Link href={href} className="group relative block aspect-[3/4] overflow-hidden">
-      <Image
-        src={propertyType.imageUrl ?? "/placeholder.jpg"}
+      <SiteImage
+        src={propertyType.imageUrl}
         alt={propertyType.label}
         fill
+        sizes="(min-width: 1024px) 240px, (min-width: 768px) 33vw, 50vw"
         className="object-cover transition-transform duration-700 group-hover:scale-110"
       />
 

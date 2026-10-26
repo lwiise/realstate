@@ -1,14 +1,14 @@
 import { getNavigationSettings } from "@/lib/cms";
+import type { Locale } from "@/lib/cms-types";
 import { NavbarClient } from "@/components/navbar-client";
-import { getRequestLocale } from "@/lib/i18n-server";
 import { localizeNavigation } from "@/lib/i18n-content";
 
 interface NavbarProps {
+  locale: Locale;
   topOffsetClassName?: string;
 }
 
-export async function Navbar({ topOffsetClassName }: NavbarProps = {}) {
-  const locale = await getRequestLocale();
+export async function Navbar({ locale, topOffsetClassName }: NavbarProps) {
   const navigation = localizeNavigation(await getNavigationSettings(), locale);
 
   return (

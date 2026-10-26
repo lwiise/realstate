@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AgentForm } from "@/components/admin/agent-form";
 import { TranslationStatus } from "@/components/admin/translation-status";
-import { getAgentById, getMediaAssets } from "@/lib/admin-cms";
+import { getAgentById, getMediaLibrary } from "@/lib/admin-cms";
 
 interface AdminEditAgentPageProps {
   params: Promise<{ id: string }>;
@@ -10,7 +10,7 @@ interface AdminEditAgentPageProps {
 
 export default async function AdminEditAgentPage({ params }: AdminEditAgentPageProps) {
   const { id } = await params;
-  const [agent, mediaAssets] = await Promise.all([getAgentById(Number(id)), getMediaAssets()]);
+  const [agent, mediaAssets] = await Promise.all([getAgentById(Number(id)), getMediaLibrary()]);
 
   if (!agent) {
     notFound();
@@ -31,7 +31,7 @@ export default async function AdminEditAgentPage({ params }: AdminEditAgentPageP
         </Link>
       </div>
 
-      <TranslationStatus entityType="agent" entityId={id} redirectTo={`/admin/agents/${id}`} />
+      <TranslationStatus entityType="agent" entityId={id} />
 
       <AgentForm agent={agent} mediaAssets={mediaAssets} />
     </div>

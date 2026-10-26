@@ -1,15 +1,41 @@
 import Link from "next/link";
-import { deletePropertyAction } from "@/app/admin/actions";
-import { AdminDeleteSubmit } from "@/components/admin/admin-delete-submit";
-import { getProperties } from "@/lib/admin-cms";
+import { PropertyList, type AdminPropertyRow } from "@/components/admin/property-list";
+import { getProperties, getPropertyTypes, getTransactionTypes } from "@/lib/admin-cms";
+import type { Property, PropertyType, TransactionType } from "@/lib/cms-types";
 
-export default async function AdminPropertiesPage() {
-  const properties = await getProperties({}, { includeDrafts: true });
-  const statusLabels: Record<string, string> = {
-    draft: "Brouillon",
-    published: "Publié",
-    archived: "Archivé",
-  };
+interface AdminPropertiesPageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+function toValue(value: string | string[] | undefined) {
+  return (Array.isArray(value) ? value[0] : value) ?? "";
+}
+
+export default async function AdminPropertiesPage({ searchParams }: AdminPropertiesPageProps) {
+  const params = await searchParams;
+  const [properties, propertyTypes, transactionTypes]: [Property[], PropertyType[], TransactionType[]] =
+    await Promise.all([
+      getProperties({}, { includeDrafts: true }),
+      getPropertyTypes({ includeInactive: true }),
+      getTransactionTypes({ includeInactive: true }),
+    ]);
+
+  // Only the columns the list needs are sent to the browser (not descriptions/galleries),
+  // so the page stays light even with hundreds of listings.
+  const rows: AdminPropertyRow[] = properties.map((property) => ({
+    id: property.id,
+    title: property.title,
+    slug: property.slug,
+    transactionTypeId: property.transactionTypeId,
+    transactionType: property.transactionType,
+    propertyTypeId: property.propertyTypeId,
+    propertyType: property.propertyType,
+    status: property.status,
+    featured: property.featured,
+    isUnavailable: property.isUnavailable,
+    city: property.city,
+    neighborhood: property.neighborhood,
+  }));
 
   return (
     <div className="space-y-6">
@@ -26,61 +52,17 @@ export default async function AdminPropertiesPage() {
         </Link>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-border text-sm">
-            <thead className="bg-secondary">
-              <tr className="text-left">
-                <th className="px-4 py-3">Titre</th>
-                <th className="px-4 py-3">Transaction</th>
-                <th className="px-4 py-3">Type</th>
-                <th className="px-4 py-3">Statut</th>
-                <th className="px-4 py-3">Mise en avant</th>
-                <th className="px-4 py-3">Localisation</th>
-                <th className="px-4 py-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {properties.map((property) => (
-                <tr key={property.id}>
-                  <td className="px-4 py-4">
-                    <div>
-                      <p className="font-medium text-foreground">{property.title}</p>
-                      <p className="text-xs text-muted-foreground">/{property.slug}</p>
-                    </div>
-                  </td>
-                  <td className="px-4 py-4 text-muted-foreground">{property.transactionType}</td>
-                  <td className="px-4 py-4 text-muted-foreground">{property.propertyType}</td>
-                  <td className="px-4 py-4 capitalize text-muted-foreground">
-                    {statusLabels[property.status] ?? property.status}
-                  </td>
-                  <td className="px-4 py-4 text-muted-foreground">
-                    {property.featured ? "Oui" : "Non"}
-                  </td>
-                  <td className="px-4 py-4 text-muted-foreground">
-                    {property.city}, {property.neighborhood}
-                  </td>
-                  <td className="px-4 py-4">
-                    <div className="flex flex-wrap gap-2">
-                      <Link
-                        href={`/admin/properties/${property.id}`}
-                        className="rounded-md border border-border px-3 py-2 text-xs uppercase tracking-wide transition-colors hover:border-gold"
-                      >
-                        Modifier
-                      </Link>
-                      <form action={deletePropertyAction}>
-                        <input type="hidden" name="id" value={property.id} />
-                        <input type="hidden" name="slug" value={property.slug} />
-                        <AdminDeleteSubmit />
-                      </form>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <PropertyList
+        properties={rows}
+        propertyTypes={propertyTypes.map((type) => ({ id: type.id, label: type.label }))}
+        transactionTypes={transactionTypes.map((type) => ({ id: type.id, label: type.label }))}
+        initialFilters={{
+          q: toValue(params.q),
+          type: toValue(params.type),
+          transaction: toValue(params.transaction),
+          status: toValue(params.status),
+        }}
+      />
     </div>
   );
 }

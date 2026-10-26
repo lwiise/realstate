@@ -32,15 +32,28 @@ export function TestimonialsSection({ content, locale = "fr" }: TestimonialsSect
     };
   }, [api]);
 
-  useEffect(() => {
-    if (!api) return;
+  // Auto-advance, but never against the visitor: it stops for good once they touch,
+  // click or focus the carousel, and never runs with "reduce motion" enabled.
+  const [autoplay, setAutoplay] = useState(true);
 
+  useEffect(() => {
+    if (!api || !autoplay) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const stop = () => setAutoplay(false);
+    const root = api.rootNode();
+    api.on("pointerDown", stop);
+    root.addEventListener("focusin", stop);
     const interval = window.setInterval(() => {
       api.scrollNext();
     }, 5500);
 
-    return () => window.clearInterval(interval);
-  }, [api]);
+    return () => {
+      window.clearInterval(interval);
+      api.off("pointerDown", stop);
+      root.removeEventListener("focusin", stop);
+    };
+  }, [api, autoplay]);
 
   return (
     <section className="py-24 lg:py-32 bg-white overflow-hidden">
@@ -118,23 +131,35 @@ export function TestimonialsSection({ content, locale = "fr" }: TestimonialsSect
             <div className="mt-8 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2">
                 {content.items.map((testimonial, index) => (
+                  // The visible bar is 6px tall; the button around it is 24px for fingers.
                   <button
                     key={testimonial.name}
                     type="button"
-                    onClick={() => api?.scrollTo(index)}
-                    className={cn(
-                      "h-1.5 rounded-full transition-all duration-300",
-                      current === index ? "w-12 bg-gold" : "w-6 bg-black/15 hover:bg-black/30"
-                    )}
+                    onClick={() => {
+                      setAutoplay(false);
+                      api?.scrollTo(index);
+                    }}
+                    className="group flex h-6 items-center"
                     aria-label={locale === "en" ? `Go to testimonial ${index + 1}` : `Aller au temoignage ${index + 1}`}
-                  />
+                    aria-current={current === index ? "true" : undefined}
+                  >
+                    <span
+                      className={cn(
+                        "h-1.5 rounded-full transition-all duration-300",
+                        current === index ? "w-12 bg-gold" : "w-6 bg-black/15 group-hover:bg-black/30"
+                      )}
+                    />
+                  </button>
                 ))}
               </div>
 
               <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => api?.scrollPrev()}
+                  onClick={() => {
+                    setAutoplay(false);
+                    api?.scrollPrev();
+                  }}
                   className="flex h-12 w-12 items-center justify-center border border-border text-foreground transition-colors hover:border-gold hover:text-gold"
                   aria-label={locale === "en" ? "Previous testimonial" : "Temoignage precedent"}
                 >
@@ -142,7 +167,10 @@ export function TestimonialsSection({ content, locale = "fr" }: TestimonialsSect
                 </button>
                 <button
                   type="button"
-                  onClick={() => api?.scrollNext()}
+                  onClick={() => {
+                    setAutoplay(false);
+                    api?.scrollNext();
+                  }}
                   className="flex h-12 w-12 items-center justify-center bg-black text-white transition-colors hover:bg-gold hover:text-black"
                   aria-label={locale === "en" ? "Next testimonial" : "Temoignage suivant"}
                 >

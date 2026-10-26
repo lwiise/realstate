@@ -1,5 +1,5 @@
 import { getTranslationMeta } from "@/lib/cms";
-import { retranslateEntityAction } from "@/app/admin/actions";
+import { RetranslateButton } from "@/components/admin/retranslate-button";
 import type { TranslatableEntityType } from "@/lib/translation-service";
 
 // Small admin-only widget: shows the English translation status for one entity and a
@@ -8,8 +8,6 @@ import type { TranslatableEntityType } from "@/lib/translation-service";
 interface TranslationStatusProps {
   entityType: TranslatableEntityType;
   entityId: string | number;
-  /** Where to return after re-translating (usually the current admin page path). */
-  redirectTo: string;
 }
 
 const STATUS_STYLES: Record<string, { label: string; className: string }> = {
@@ -27,7 +25,7 @@ const STATUS_STYLES: Record<string, { label: string; className: string }> = {
   },
 };
 
-export async function TranslationStatus({ entityType, entityId, redirectTo }: TranslationStatusProps) {
+export async function TranslationStatus({ entityType, entityId }: TranslationStatusProps) {
   const meta = await getTranslationMeta(entityType, entityId).catch(() => null);
   const status = meta?.status ?? "needs_translation";
   const style = STATUS_STYLES[status] ?? STATUS_STYLES.needs_translation;
@@ -40,17 +38,7 @@ export async function TranslationStatus({ entityType, entityId, redirectTo }: Tr
           {style.label}
         </span>
       </div>
-      <form action={retranslateEntityAction} className="ml-auto">
-        <input type="hidden" name="entityType" value={entityType} />
-        <input type="hidden" name="entityId" value={String(entityId)} />
-        <input type="hidden" name="redirectTo" value={redirectTo} />
-        <button
-          type="submit"
-          className="rounded-md border border-border px-4 py-2 text-sm font-medium transition-colors hover:border-gold hover:text-gold"
-        >
-          Re-traduire en anglais
-        </button>
-      </form>
+      <RetranslateButton entityType={entityType} entityId={String(entityId)} />
     </div>
   );
 }

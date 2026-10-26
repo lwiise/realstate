@@ -88,30 +88,33 @@ function isRetryableRemoteError(error: unknown) {
   );
 }
 
-async function resetRemotePool() {
-  const existingPool = globalThis.__cmsRemotePool;
-  globalThis.__cmsRemotePool = undefined;
-  globalThis.__cmsRemoteInitPromise = undefined;
+// Failures that happen before a statement reaches the server: safe to retry any query.
+const CONNECT_ERROR_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "53300", "57P03", "08001", "08004"]);
 
-  if (existingPool) {
-    try {
-      await existingPool.end();
-    } catch {
-      // Ignore pool shutdown errors while rotating the connection.
-    }
-  }
+function isConnectError(error: unknown) {
+  return CONNECT_ERROR_CODES.has(getRemoteErrorCode(error));
 }
 
-async function runWithRemoteRetry<T>(operation: () => Promise<T>) {
+// A plain INSERT may already have been committed when the connection dropped; running
+// it again would create a duplicate (e.g. the same listing twice). Upserts and
+// UPDATE/DELETE/SELECT give the same result when repeated.
+function isIdempotentStatement(text: string) {
+  return !/^\s*INSERT\b/i.test(text) || /\bON\s+CONFLICT\b/i.test(text);
+}
+
+// Retries once on a dropped connection. The pool is NOT ended here: pg already discards
+// a broken client, and ending the shared pool used to fail every other query of the same
+// request that was waiting for a connection.
+async function runWithRemoteRetry<T>(operation: () => Promise<T>, statement: string) {
   try {
     return await operation();
   } catch (error) {
-    if (!isRetryableRemoteError(error)) {
+    const retryable = isIdempotentStatement(statement) ? isRetryableRemoteError(error) : isConnectError(error);
+    if (!retryable) {
       throw error;
     }
 
     console.warn(`[cms] Remote database query failed, retrying once. ${getRemoteErrorMessage(error)}`);
-    await resetRemotePool();
     return operation();
   }
 }
@@ -137,9 +140,15 @@ export function getRemotePool() {
 
   const pool = new Pool({
     connectionString,
-    max: serverlessRuntime ? 1 : 5,
-    idleTimeoutMillis: serverlessRuntime ? 5_000 : 30_000,
-    connectionTimeoutMillis: 10_000,
+    // A few connections per function instance so a page's independent reads run in
+    // parallel instead of queueing behind each other.
+    max: serverlessRuntime ? 3 : 5,
+    // Keep connections between requests of a warm instance (reconnecting costs several
+    // round trips with TLS); keepAlive detects connections dropped while frozen.
+    idleTimeoutMillis: 30_000,
+    keepAlive: true,
+    // Give up on an unreachable database well within the hosting time limit (Netlify: 10 s).
+    connectionTimeoutMillis: 5_000,
     allowExitOnIdle: serverlessRuntime,
     ssl: isLocalhost ? false : { rejectUnauthorized: false },
   });
@@ -759,6 +768,32 @@ async function seedRemoteDatabase() {
   }
 }
 
+// One read-only round trip that tells whether the schema (including the later column
+// additions) is already in place. Running the DDL on every cold start was costly: each
+// ALTER TABLE takes an exclusive lock on its table even when the column already exists,
+// stalling visitors' queries behind it.
+async function isRemoteSchemaCurrent() {
+  try {
+    const result = await getRemotePool().query<{ current: boolean }>(`
+      SELECT (
+        to_regclass('page_contents') IS NOT NULL
+        AND to_regclass('content_translations') IS NOT NULL
+        AND (
+          SELECT COUNT(*) FROM information_schema.columns
+          WHERE table_schema = ANY(current_schemas(false))
+            AND (
+              (table_name = 'properties' AND column_name = 'is_unavailable')
+              OR (table_name = 'content_translations' AND column_name IN ('source_hash', 'status'))
+            )
+        ) = 3
+      ) AS current
+    `);
+    return Boolean(result.rows[0]?.current);
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureRemoteCms() {
   if (!isRemoteDatabaseConfigured()) {
     return;
@@ -767,6 +802,9 @@ export async function ensureRemoteCms() {
   if (!globalThis.__cmsRemoteInitPromise) {
     globalThis.__cmsRemoteInitPromise = (async () => {
       try {
+        if (await isRemoteSchemaCurrent()) {
+          return;
+        }
         await migrateRemoteDatabase();
         await seedRemoteDatabase();
       } catch (error) {
@@ -788,7 +826,7 @@ export async function queryRemoteRows<T extends QueryResultRow = QueryResultRow>
     const pool = getRemotePool();
     const result = await pool.query<T>(text, values);
     return result.rows;
-  });
+  }, text);
 }
 
 export async function queryRemoteRow<T extends QueryResultRow = QueryResultRow>(
@@ -804,5 +842,5 @@ export async function executeRemote(text: string, values?: unknown[]) {
     await ensureRemoteCms();
     const pool = getRemotePool();
     return pool.query(text, values);
-  });
+  }, text);
 }

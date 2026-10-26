@@ -4,13 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ImageIcon, Loader2, Upload } from "lucide-react";
 import { uploadAdminAsset } from "@/components/admin/admin-asset-upload";
 import { useAdminUploads } from "@/components/admin/admin-upload-context";
-import type { MediaAsset } from "@/lib/cms-types";
+import type { MediaLibraryItem } from "@/lib/cms-types";
+import { SiteImage } from "@/components/site-image";
 
 interface ImageInputProps {
   name: string;
   label: string;
   defaultValue?: string | null;
-  library?: MediaAsset[];
+  library?: MediaLibraryItem[];
   helpText?: string;
   allowLibrary?: boolean;
 }
@@ -153,9 +154,9 @@ export function ImageInput({
       ) : null}
 
       <div className="overflow-hidden rounded-md border border-border bg-secondary">
-        <div className="flex aspect-[16/9] items-center justify-center bg-muted/30">
+        <div className="relative flex aspect-[16/9] items-center justify-center bg-muted/30">
           {previewUrl ? (
-            <img src={previewUrl} alt={label} className="h-full w-full object-cover" />
+            <SiteImage src={previewUrl} alt={label} fill sizes="(min-width: 768px) 50vw, 100vw" className="object-cover" />
           ) : (
             <div className="flex flex-col items-center gap-2 text-muted-foreground">
               <ImageIcon className="h-6 w-6" />
@@ -177,8 +178,9 @@ export function ImageInput({
               }}
               className="overflow-hidden rounded-md border border-border bg-background text-left transition-colors hover:border-gold"
             >
-              <div className="aspect-[4/3] bg-muted">
-                <img src={asset.url} alt={asset.title} className="h-full w-full object-cover" />
+              <div className="relative aspect-[4/3] bg-muted">
+                {/* Resized + lazy: the library can hold thousands of full-size photos. */}
+                <SiteImage src={asset.url} alt={asset.title} fill sizes="200px" className="object-cover" />
               </div>
               <div className="px-3 py-2 text-xs text-muted-foreground">{asset.title}</div>
             </button>

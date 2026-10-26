@@ -1,4 +1,5 @@
 import type {
+  MediaLibraryItem,
   PageKey,
   PropertyFilters,
 } from "@/lib/cms-types";
@@ -87,6 +88,13 @@ export async function getProperties(
   );
 }
 
+export async function getPropertySlugs() {
+  return readWithProvider(
+    () => remoteCms.getPropertySlugsRemote(),
+    () => localCms.getPropertySlugs()
+  );
+}
+
 export async function getPropertyById(id: number) {
   return readWithProvider(
     () => remoteCms.getPropertyByIdRemote(id),
@@ -99,6 +107,14 @@ export async function getMediaAssets() {
     () => remoteCms.getMediaAssetsRemote(),
     () => localCms.getMediaAssets()
   );
+}
+
+/** Images of the media library, slimmed to what the pickers use (keeps edit pages light). */
+export async function getMediaLibrary(): Promise<MediaLibraryItem[]> {
+  const assets = await getMediaAssets();
+  return assets
+    .filter((asset) => asset.mimeType.startsWith("image/"))
+    .map(({ id, title, url, mimeType }) => ({ id, title, url, mimeType }));
 }
 
 export async function getInquiries() {

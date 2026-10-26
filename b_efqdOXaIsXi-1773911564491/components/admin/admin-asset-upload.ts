@@ -84,7 +84,19 @@ async function uploadDirectly(file: File) {
   };
 }
 
+// HEIC/HEIF (iPhone photo format) only displays in Safari: on Chrome, Firefox and
+// Android the photo would appear broken on the website.
+function assertWebFriendlyFormat(file: File) {
+  if (/^image\/hei[cf]/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)) {
+    throw new Error(
+      `« ${file.name} » est au format HEIC (iPhone), illisible sur la plupart des navigateurs. Exportez la photo en JPEG (ou réglez l'appareil photo de l'iPhone sur « Le plus compatible »), puis réessayez.`
+    );
+  }
+}
+
 export async function uploadAdminAsset(file: File) {
+  assertWebFriendlyFormat(file);
+
   const prepareResponse = await fetch("/api/admin/upload", {
     method: "POST",
     headers: {

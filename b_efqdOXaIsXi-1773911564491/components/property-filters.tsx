@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { Locale, PropertyType, TransactionType } from "@/lib/cms-types";
 import { cn } from "@/lib/utils";
@@ -22,6 +22,9 @@ interface PropertyFiltersProps {
   };
 }
 
+// 16px on phones: iOS Safari zooms the page into any smaller input that gets focus.
+const fieldClassName = "h-11 rounded-md border border-border bg-background px-3 text-base md:text-sm";
+
 export function PropertyFilters({
   transactionTypes,
   propertyTypes,
@@ -35,10 +38,21 @@ export function PropertyFilters({
   const [keyword, setKeyword] = useState(value.keyword ?? "");
   const [minPrice, setMinPrice] = useState(value.minPrice ?? "");
   const [maxPrice, setMaxPrice] = useState(value.maxPrice ?? "");
+  const keywordRef = useRef<HTMLInputElement>(null);
+  const minPriceRef = useRef<HTMLInputElement>(null);
+  const maxPriceRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => setKeyword(value.keyword ?? ""), [value.keyword]);
-  useEffect(() => setMinPrice(value.minPrice ?? ""), [value.minPrice]);
-  useEffect(() => setMaxPrice(value.maxPrice ?? ""), [value.maxPrice]);
+  // Follow the URL (back/forward, "clear filters"), but never overwrite a field while the
+  // visitor is typing in it: a slow server answer used to replace "marrakech" by "mar".
+  useEffect(() => {
+    if (document.activeElement !== keywordRef.current) setKeyword(value.keyword ?? "");
+  }, [value.keyword]);
+  useEffect(() => {
+    if (document.activeElement !== minPriceRef.current) setMinPrice(value.minPrice ?? "");
+  }, [value.minPrice]);
+  useEffect(() => {
+    if (document.activeElement !== maxPriceRef.current) setMaxPrice(value.maxPrice ?? "");
+  }, [value.maxPrice]);
 
   const currentQuery = useMemo(
     () => ({
@@ -57,7 +71,7 @@ export function PropertyFilters({
       transaction: currentQuery.transaction,
       type: currentQuery.type,
       city: currentQuery.city,
-      keyword,
+      keyword: keyword.trim(),
       minPrice,
       maxPrice,
       featured: currentQuery.featured,
@@ -72,34 +86,51 @@ export function PropertyFilters({
       }
     });
 
+    // Any filter change starts again from page 1 (no "page" param).
     const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname);
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
 
+  // Typed fields apply after a short pause — and only when they differ from what the page
+  // already shows (this effect used to fire on load, re-rendering the whole listing).
   useEffect(() => {
+    if (
+      keyword.trim() === (value.keyword ?? "") &&
+      minPrice === (value.minPrice ?? "") &&
+      maxPrice === (value.maxPrice ?? "")
+    ) {
+      return;
+    }
     const timeout = window.setTimeout(() => {
-      updateQuery({ keyword, minPrice, maxPrice });
-    }, 300);
+      updateQuery({ keyword: keyword.trim(), minPrice, maxPrice });
+    }, 400);
 
     return () => window.clearTimeout(timeout);
-  }, [keyword, minPrice, maxPrice]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyword, minPrice, maxPrice, value.keyword, value.minPrice, value.maxPrice]);
+
   const text = {
     all: locale === "en" ? "All" : "Tous",
-    keyword: locale === "en" ? "Search by keyword" : "Recherche par mot-cle",
+    keyword: locale === "en" ? "Search by keyword" : "Recherche par mot-clé",
+    propertyType: locale === "en" ? "Property type" : "Type de bien",
     allPropertyTypes: locale === "en" ? "All property types" : "Tous les types de biens",
+    city: locale === "en" ? "City" : "Ville",
     allCities: locale === "en" ? "All cities" : "Toutes les villes",
     minPrice: locale === "en" ? "Min price" : "Prix min",
     maxPrice: locale === "en" ? "Max price" : "Prix max",
     featuredOnly: locale === "en" ? "Featured properties only" : "Biens en vedette seulement",
     clear: locale === "en" ? "Clear filters" : "Effacer les filtres",
+    search: locale === "en" ? "Search properties" : "Rechercher un bien",
   };
+  const digitsOnly = (input: string) => input.replace(/\D/g, "");
 
   return (
-    <div className="space-y-5">
+    <form role="search" aria-label={text.search} onSubmit={(event) => event.preventDefault()} className="space-y-5">
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => updateQuery({ transaction: "", type: value.type, city: value.city, featured: value.featured })}
+          aria-pressed={!value.transaction}
           className={cn(
             "px-4 py-2 text-sm border transition-colors",
             !value.transaction ? "bg-black text-white border-black" : "border-border text-foreground hover:border-gold"
@@ -112,6 +143,7 @@ export function PropertyFilters({
             key={type.id}
             type="button"
             onClick={() => updateQuery({ transaction: type.slug, type: "", city: "", featured: false })}
+            aria-pressed={value.transaction === type.slug}
             className={cn(
               "px-4 py-2 text-sm border transition-colors",
               value.transaction === type.slug
@@ -126,16 +158,20 @@ export function PropertyFilters({
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
         <input
+          ref={keywordRef}
           type="search"
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
           placeholder={text.keyword}
-          className="h-11 rounded-md border border-border bg-background px-3 text-sm xl:col-span-2"
+          aria-label={text.keyword}
+          enterKeyHint="search"
+          className={`${fieldClassName} xl:col-span-2`}
         />
         <select
           value={value.type ?? ""}
           onChange={(event) => updateQuery({ type: event.target.value })}
-          className="h-11 rounded-md border border-border bg-background px-3 text-sm"
+          aria-label={text.propertyType}
+          className={fieldClassName}
         >
           <option value="">{text.allPropertyTypes}</option>
           {propertyTypes.map((type) => (
@@ -147,7 +183,8 @@ export function PropertyFilters({
         <select
           value={value.city ?? ""}
           onChange={(event) => updateQuery({ city: event.target.value })}
-          className="h-11 rounded-md border border-border bg-background px-3 text-sm"
+          aria-label={text.city}
+          className={fieldClassName}
         >
           <option value="">{text.allCities}</option>
           {cities.map((city) => (
@@ -156,21 +193,27 @@ export function PropertyFilters({
             </option>
           ))}
         </select>
+        {/* Text + numeric keyboard instead of type=number, whose value changes when the
+            page is scrolled with the field focused. */}
         <input
-          type="number"
-          min="0"
+          ref={minPriceRef}
+          type="text"
+          inputMode="numeric"
           value={minPrice}
-          onChange={(event) => setMinPrice(event.target.value)}
+          onChange={(event) => setMinPrice(digitsOnly(event.target.value))}
           placeholder={text.minPrice}
-          className="h-11 rounded-md border border-border bg-background px-3 text-sm"
+          aria-label={text.minPrice}
+          className={fieldClassName}
         />
         <input
-          type="number"
-          min="0"
+          ref={maxPriceRef}
+          type="text"
+          inputMode="numeric"
           value={maxPrice}
-          onChange={(event) => setMaxPrice(event.target.value)}
+          onChange={(event) => setMaxPrice(digitsOnly(event.target.value))}
           placeholder={text.maxPrice}
-          className="h-11 rounded-md border border-border bg-background px-3 text-sm"
+          aria-label={text.maxPrice}
+          className={fieldClassName}
         />
       </div>
 
@@ -189,13 +232,13 @@ export function PropertyFilters({
             setKeyword("");
             setMinPrice("");
             setMaxPrice("");
-            router.replace(pathname);
+            router.replace(pathname, { scroll: false });
           }}
           className="rounded-md border border-border px-4 py-2 text-xs uppercase tracking-wide transition-colors hover:border-gold"
         >
           {text.clear}
         </button>
       </div>
-    </div>
+    </form>
   );
 }

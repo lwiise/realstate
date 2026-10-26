@@ -1,4 +1,5 @@
 import { saveFooterAction } from "@/app/admin/actions";
+import { AdminForm } from "@/components/admin/admin-form";
 import { AdminFormSubmit } from "@/components/admin/admin-form-submit";
 import { ObjectListInput } from "@/components/admin/object-list-input";
 import type { FooterSettings } from "@/lib/cms-types";
@@ -9,13 +10,13 @@ interface FooterFormProps {
 
 const linkFields = [
   { key: "label", label: "Libellé" },
-  { key: "href", label: "Lien", type: "url" as const },
+  { key: "href", label: "Lien", type: "text" as const, placeholder: "/buy, /#about ou https://..." },
   { key: "isEnabled", label: "Activé", type: "checkbox" as const },
 ];
 
 export function FooterForm({ footer }: FooterFormProps) {
   return (
-    <form action={saveFooterAction} className="space-y-8">
+    <AdminForm action={saveFooterAction} className="space-y-8">
       <section className="rounded-xl border border-border bg-card p-6">
         <h2 className="font-serif text-2xl text-foreground">Texte de marque</h2>
         <div className="mt-6">
@@ -85,6 +86,6 @@ export function FooterForm({ footer }: FooterFormProps) {
       </section>
 
       <AdminFormSubmit label="Enregistrer le pied de page" />
-    </form>
+    </AdminForm>
   );
 }

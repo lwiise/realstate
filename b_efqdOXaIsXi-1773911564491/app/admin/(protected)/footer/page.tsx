@@ -12,7 +12,7 @@ export default async function AdminFooterPage() {
         <h1 className="mt-2 font-serif text-3xl text-foreground">Paramètres du pied de page</h1>
       </div>
 
-      <TranslationStatus entityType="footer-settings" entityId="1" redirectTo="/admin/footer" />
+      <TranslationStatus entityType="footer-settings" entityId="1" />
 
       <FooterForm footer={footer} />
     </div>

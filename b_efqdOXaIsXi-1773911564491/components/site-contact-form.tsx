@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Locale } from "@/lib/cms-types";
+import { submitInquiry } from "@/lib/inquiry-client";
 
 interface SiteContactFormProps {
   sourcePage: string;
@@ -19,6 +20,7 @@ export function SiteContactForm({ sourcePage, submitLabel, locale = "fr" }: Site
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   const handleChange =
     (field: keyof typeof formState) =>
@@ -29,24 +31,23 @@ export function SiteContactForm({ sourcePage, submitLabel, locale = "fr" }: Site
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setIsSubmitting(true);
+    setSubmitError("");
 
-    const response = await fetch("/api/inquiries", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+    const result = await submitInquiry(
+      {
         name: `${formState.firstName} ${formState.lastName}`.trim(),
         email: formState.email,
         phone: formState.phone,
         message: formState.message,
         sourcePage,
-      }),
-    });
+      },
+      locale
+    );
 
     setIsSubmitting(false);
 
-    if (!response.ok) {
+    if (!result.ok) {
+      setSubmitError(result.message);
       return;
     }
 
@@ -90,6 +91,7 @@ export function SiteContactForm({ sourcePage, submitLabel, locale = "fr" }: Site
           <input
             type="text"
             id="firstName"
+            autoComplete="given-name"
             required
             value={formState.firstName}
             onChange={handleChange("firstName")}
@@ -107,6 +109,7 @@ export function SiteContactForm({ sourcePage, submitLabel, locale = "fr" }: Site
           <input
             type="text"
             id="lastName"
+            autoComplete="family-name"
             required
             value={formState.lastName}
             onChange={handleChange("lastName")}
@@ -126,6 +129,7 @@ export function SiteContactForm({ sourcePage, submitLabel, locale = "fr" }: Site
         <input
           type="email"
           id="email"
+          autoComplete="email"
           value={formState.email}
           onChange={handleChange("email")}
           className="w-full h-12 px-4 border border-border bg-background focus:outline-none focus:border-gold transition-colors"
@@ -143,6 +147,7 @@ export function SiteContactForm({ sourcePage, submitLabel, locale = "fr" }: Site
         <input
           type="tel"
           id="phone"
+          autoComplete="tel"
           required
           value={formState.phone}
           onChange={handleChange("phone")}
@@ -169,6 +174,11 @@ export function SiteContactForm({ sourcePage, submitLabel, locale = "fr" }: Site
         />
       </div>
 
+      {submitError ? (
+        <p role="alert" className="border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {submitError}
+        </p>
+      ) : null}
       <button
         type="submit"
         disabled={isSubmitting}

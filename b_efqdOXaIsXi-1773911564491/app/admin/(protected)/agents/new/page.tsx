@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { AgentForm } from "@/components/admin/agent-form";
-import { getMediaAssets } from "@/lib/admin-cms";
+import { getMediaLibrary } from "@/lib/admin-cms";
 
 export default async function AdminNewAgentPage() {
-  const mediaAssets = await getMediaAssets();
+  const mediaAssets = await getMediaLibrary();
 
   return (
     <div className="space-y-6">

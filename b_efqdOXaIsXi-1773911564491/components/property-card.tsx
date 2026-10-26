@@ -1,7 +1,7 @@
 import Link from "next/link";
-import Image from "next/image";
-import { Bed, Bath, Square, MapPin, Heart, ArrowUpRight } from "lucide-react";
-import { formatArea, formatPrice, imageSrc, Property } from "@/lib/data";
+import { Bed, Bath, Square, MapPin, ArrowUpRight } from "lucide-react";
+import { SiteImage } from "@/components/site-image";
+import { formatArea, formatPrice, Property } from "@/lib/data";
 import type { Locale, SiteSettings } from "@/lib/cms-types";
 import { localizeProperty } from "@/lib/i18n-content";
 import { localizePath } from "@/lib/i18n";
@@ -12,13 +12,16 @@ interface PropertyCardProps {
   // re-fetch them once per card (previously an N+1 query on every listing page).
   siteSettings: SiteSettings;
   locale: Locale;
+  /** Rendered width of the card image (defaults to the 3-column grid). */
+  imageSizes?: string;
 }
 
-export function PropertyCard({ property, siteSettings, locale }: PropertyCardProps) {
+const DEFAULT_IMAGE_SIZES = "(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw";
+
+export function PropertyCard({ property, siteSettings, locale, imageSizes = DEFAULT_IMAGE_SIZES }: PropertyCardProps) {
   const displayProperty = localizeProperty(property, locale);
   const propertyHref = localizePath(`/property/${encodeURIComponent(property.slug)}`, locale);
   const labels = {
-    favorite: locale === "en" ? "Add to favorites" : "Ajouter aux favoris",
     view: locale === "en" ? "View property" : "Voir le bien",
     bedroom: locale === "en" ? "bedroom" : "chambre",
     bedrooms: locale === "en" ? "bedrooms" : "chambres",
@@ -27,14 +30,17 @@ export function PropertyCard({ property, siteSettings, locale }: PropertyCardPro
   };
 
   return (
-    <Link href={propertyHref} className="group block">
+    // prefetch off: with dozens of cards, prefetching each one as it scrolled into view
+    // fired a server request per card.
+    <Link href={propertyHref} prefetch={false} className="group block">
       <article className="bg-white border border-border overflow-hidden transition-all duration-500 hover:shadow-xl hover:shadow-black/5 hover:border-gold/30">
         {/* Image */}
         <div className="relative aspect-[4/3] overflow-hidden">
-          <Image
-            src={imageSrc(displayProperty.coverImage ?? displayProperty.images[0])}
+          <SiteImage
+            src={displayProperty.coverImage || displayProperty.images[0]}
             alt={displayProperty.title}
             fill
+            sizes={imageSizes}
             className="object-cover transition-transform duration-700 group-hover:scale-110"
           />
           {/* Overlay */}
@@ -55,16 +61,6 @@ export function PropertyCard({ property, siteSettings, locale }: PropertyCardPro
             <span className="bg-gold text-black text-xs px-3 py-1.5 font-medium tracking-wide">
               {displayProperty.propertyType}
             </span>
-          </div>
-
-          {/* Actions */}
-          <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-            <button
-              className="w-9 h-9 bg-white/90 backdrop-blur-sm flex items-center justify-center hover:bg-gold transition-colors"
-              aria-label={labels.favorite}
-            >
-              <Heart className="w-4 h-4" />
-            </button>
           </div>
 
           {/* View property button */}
@@ -103,26 +99,27 @@ export function PropertyCard({ property, siteSettings, locale }: PropertyCardPro
 
           {/* Specs */}
           <div className="flex items-center gap-6 pt-4 border-t border-border">
-            {displayProperty.bedrooms && (
+            {/* `count > 0` checks: `{0 && ...}` used to print a stray "0" on the card. */}
+            {displayProperty.bedrooms != null && displayProperty.bedrooms > 0 ? (
               <div className="flex items-center gap-1.5 text-muted-foreground text-sm">
-              <Bed className="w-4 h-4" />
+                <Bed className="w-4 h-4" />
                 <span>
                   {displayProperty.bedrooms} {displayProperty.bedrooms === 1 ? labels.bedroom : labels.bedrooms}
                 </span>
               </div>
-            )}
-            {displayProperty.bathrooms && (
+            ) : null}
+            {displayProperty.bathrooms != null && displayProperty.bathrooms > 0 ? (
               <div className="flex items-center gap-1.5 text-muted-foreground text-sm">
-              <Bath className="w-4 h-4" />
+                <Bath className="w-4 h-4" />
                 <span>
                   {displayProperty.bathrooms} {displayProperty.bathrooms === 1 ? labels.bathroom : labels.bathrooms}
                 </span>
               </div>
-            )}
-            {displayProperty.area ? (
+            ) : null}
+            {displayProperty.area != null && displayProperty.area > 0 ? (
               <div className="flex items-center gap-1.5 text-muted-foreground text-sm">
                 <Square className="w-4 h-4" />
-                <span>{formatArea(displayProperty.area, displayProperty.areaUnit)}</span>
+                <span>{formatArea(displayProperty.area, displayProperty.areaUnit, locale)}</span>
               </div>
             ) : null}
           </div>

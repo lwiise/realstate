@@ -1,8 +1,9 @@
 "use server";
 
-import { revalidatePath, revalidateTag } from "next/cache";
+import { after } from "next/server";
+import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdminUser } from "@/lib/auth";
+import { getCurrentAdminUser, requireAdminUser } from "@/lib/auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type {
   FooterSettings,
@@ -16,20 +17,11 @@ import type {
   TransactionType,
 } from "@/lib/cms-types";
 import {
+  CMS_CACHE_TAG,
   deleteAgent,
   deleteProperty,
   deletePropertyType,
   deleteTransactionType,
-  getAgentById,
-  getFooterSettings,
-  getNavigationSettings,
-  getPageContent,
-  getProperties,
-  getPropertyById,
-  getPropertyTypes,
-  getSiteSettings,
-  getTransactionTypes,
-  CMS_CACHE_TAG,
   updateFooterSettings,
   updateNavigationSettings,
   updatePageContent,
@@ -39,12 +31,28 @@ import {
   upsertPropertyType,
   upsertTransactionType,
 } from "@/lib/cms";
-import { getPendingEntities, syncEntityTranslation, translatePendingBatch } from "@/lib/translation-service";
-import type { TranslatableEntityType, TranslateBatchResult } from "@/lib/translation-service";
+// Actions read through the UNCACHED admin readers: the public cache can be a step behind
+// right after a save (e.g. a just-created transaction type, or the previous French text).
+import {
+  getAgentById,
+  getFooterSettings,
+  getNavigationSettings,
+  getPageContent,
+  getPropertyById,
+  getPropertySlugs,
+  getPropertyTypes,
+  getSiteSettings,
+  getTransactionTypes,
+} from "@/lib/admin-cms";
+import { getPendingEntities, markTranslationPending, syncEntityTranslation } from "@/lib/translation-service";
+import type { TranslatableEntityType } from "@/lib/translation-service";
 import { testGeminiConnection } from "@/lib/gemini-translate";
 import type { GeminiTestResult } from "@/lib/gemini-translate";
 import { getSeedPage } from "@/lib/seed-data";
+import { normalizeSiteOrigin } from "@/lib/site-url";
 import { slugify } from "@/lib/slug";
+
+export type AdminSaveResult = { ok: true; redirectTo: string } | { ok: false; message: string };
 
 function getValue(formData: FormData, key: string) {
   return String(formData.get(key) ?? "").trim();
@@ -76,6 +84,34 @@ function getJsonValue<T>(formData: FormData, key: string, fallback: T): T {
   }
 }
 
+/** Thrown inside a save to show `message` to the admin (their form stays filled in). */
+class AdminInputError extends Error {}
+
+/**
+ * Reads a number field exactly as typed. Rejects (instead of silently dropping) values
+ * that are not numbers, negative, or not whole when a count is expected.
+ */
+function readNumberField(
+  formData: FormData,
+  key: string,
+  label: string,
+  options: { required?: boolean; integer?: boolean } = {}
+) {
+  const raw = getValue(formData, key).replace(/[\s  ]/g, "").replace(",", ".");
+  if (!raw) {
+    if (options.required) throw new AdminInputError(`Le champ « ${label} » est obligatoire.`);
+    return null;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new AdminInputError(`« ${label} » doit être un nombre positif (valeur saisie : ${getValue(formData, key)}).`);
+  }
+  if (options.integer && !Number.isInteger(value)) {
+    throw new AdminInputError(`« ${label} » doit être un nombre entier (valeur saisie : ${getValue(formData, key)}).`);
+  }
+  return value;
+}
+
 // A blank/invalid currency code or locale makes Intl.NumberFormat throw, which used to
 // crash every page that renders a price. Validate here and fall back to the site default.
 function normalizeCurrency(code: string, locale: string) {
@@ -91,46 +127,87 @@ function normalizeCurrency(code: string, locale: string) {
   }
 }
 
-function revalidateSite(propertySlug?: string) {
-  const paths = [
-    "/",
-    "/about",
-    "/contact",
-    "/buy",
-    "/rent",
-    "/daily-rent",
-    "/properties",
-    "/admin",
-    "/admin/properties",
-    "/admin/agents",
-    "/admin/property-types",
-    "/admin/transaction-types",
-    "/admin/settings",
-    "/admin/navigation",
-    "/admin/footer",
-    "/admin/media",
-    "/admin/inquiries",
-  ];
+/**
+ * Refreshes the whole public site after an admin write. Every page shares the navbar,
+ * footer and listing blocks, so the root layout (= every page, French and English) is
+ * revalidated, and the cached CMS reads are expired IMMEDIATELY (updateTag) — the old
+ * revalidateTag(..., "max") served the previous data once more, so the first visit after
+ * a save still showed the old values.
+ */
+function revalidateSite() {
+  updateTag(CMS_CACHE_TAG);
+  revalidatePath("/", "layout");
+}
 
-  if (propertySlug) {
-    paths.push(`/property/${propertySlug}`);
+/**
+ * Generates the English version after the response has been sent: the AI call takes
+ * seconds and used to make saves slow or exceed the hosting time limit. The entity is
+ * flagged "needs_translation" first (cheap), so the admin badge is accurate meanwhile and
+ * the "Traductions" page can retry it if the background job doesn't finish.
+ */
+async function translateAfterResponse(
+  entityType: TranslatableEntityType,
+  entityId: string | number,
+  entity: Record<string, unknown>
+) {
+  const needsTranslation = await markTranslationPending(entityType, entityId, entity);
+  if (!needsTranslation) return;
+  try {
+    after(async () => {
+      const result = await syncEntityTranslation(entityType, entityId, entity);
+      if (result.status === "translated") {
+        revalidateTag(CMS_CACHE_TAG, { expire: 0 });
+        revalidatePath("/", "layout");
+      }
+    });
+  } catch (error) {
+    // A host without background work: the save itself succeeded, and the entity stays
+    // flagged "needs_translation" for the Traductions page — never fail the save here.
+    console.warn("[translation] Background translation unavailable:", error);
   }
-
-  const publicPaths = paths.filter((path) => !path.startsWith("/admin"));
-  publicPaths.forEach((path) => {
-    const englishPath = path === "/" ? "/en" : `/en${path}`;
-    paths.push(englishPath);
-  });
-
-  paths.forEach((path) => revalidatePath(path));
-  // Clears the cached CMS reads (unstable_cache) so edits show up immediately.
-  // Next 16 requires the cache-life profile as the second argument.
-  revalidateTag(CMS_CACHE_TAG, "max");
 }
 
 function withSavedParam(path: string) {
   const separator = path.includes("?") ? "&" : "?";
   return `${path}${separator}saved=1`;
+}
+
+function describeSaveError(error: unknown) {
+  const code = typeof error === "object" && error !== null ? String((error as { code?: unknown }).code ?? "") : "";
+  const constraint =
+    typeof error === "object" && error !== null ? String((error as { constraint?: unknown }).constraint ?? "") : "";
+  if (code === "23505") {
+    if (constraint.includes("email")) return "Cette adresse e-mail est déjà utilisée par un autre agent.";
+    if (constraint.includes("slug")) return "Ce slug (adresse de la page) est déjà utilisé. Choisissez-en un autre.";
+    return "Cet élément existe déjà (valeur en double).";
+  }
+  if (code === "23503") return "Un élément lié (type, agent...) n'existe plus. Rechargez la page puis réessayez.";
+  if (code === "22003") return "Un des nombres saisis est trop grand.";
+  return "L'enregistrement a échoué à cause d'une erreur serveur. Vos modifications sont conservées : réessayez dans un instant.";
+}
+
+/**
+ * Runs an admin save and reports the outcome instead of throwing, so the form keeps
+ * everything that was typed. An expired session is reported too (log in again in
+ * another tab, then save) rather than redirecting away and losing the form.
+ */
+async function runAdminSave(save: () => Promise<string>): Promise<AdminSaveResult> {
+  if (!(await getCurrentAdminUser())) {
+    return {
+      ok: false,
+      message:
+        "Votre session a expiré. Reconnectez-vous dans un autre onglet (/admin/login), puis cliquez à nouveau sur Enregistrer : vos modifications sont conservées.",
+    };
+  }
+  try {
+    return { ok: true, redirectTo: await save() };
+  } catch (error) {
+    if (error instanceof AdminInputError) {
+      return { ok: false, message: error.message };
+    }
+    console.error("[admin] Save failed", error);
+    return { ok: false, message: describeSaveError(error) };
+  }
 }
 
 function derivePriceModeFromTransactionType(transactionType?: {
@@ -157,11 +234,11 @@ function derivePriceModeFromTransactionType(transactionType?: {
   return "sale";
 }
 
+// Uses a light id+slug query (it used to load every listing with its translations).
 async function buildUniquePropertySlug(rawSlug: string, title: string, currentId: number | null) {
   const baseSlug = slugify(rawSlug || title);
-  const properties = (await getProperties({}, { includeDrafts: true })) as Property[];
   const usedSlugs = new Set(
-    properties
+    (await getPropertySlugs())
       .filter((property) => property.id !== currentId)
       .map((property) => property.slug.toLowerCase())
   );
@@ -176,6 +253,8 @@ async function buildUniquePropertySlug(rawSlug: string, title: string, currentId
 
   return nextSlug;
 }
+
+const LISTING_STATUSES: Property["status"][] = ["draft", "published", "archived"];
 
 export async function loginAdminAction(formData: FormData) {
   const email = getValue(formData, "email");
@@ -204,111 +283,107 @@ export async function logoutAdminAction() {
   redirect("/admin/login");
 }
 
-export async function savePropertyAction(formData: FormData) {
-  await requireAdminUser();
+export async function savePropertyAction(formData: FormData): Promise<AdminSaveResult> {
+  return runAdminSave(async () => {
+    const id = getNumberValue(formData, "id");
+    const title = getValue(formData, "title");
+    const transactionTypeId = getNumberValue(formData, "transactionTypeId");
+    const propertyTypeId = getNumberValue(formData, "propertyTypeId");
 
-  const id = getNumberValue(formData, "id");
-  const title = getValue(formData, "title");
-  const rawSlug = getValue(formData, "slug");
-  const transactionTypeId = getNumberValue(formData, "transactionTypeId");
-  const propertyTypeId = getNumberValue(formData, "propertyTypeId");
+    if (!title || !transactionTypeId || !propertyTypeId) {
+      throw new AdminInputError("Renseignez le titre, le type de transaction et le type de propriété.");
+    }
 
-  if (!title || !transactionTypeId || !propertyTypeId) {
-    redirect(`/admin/properties${id ? `/${id}` : "/new"}?error=missing-fields`);
-  }
+    const transactionTypes: TransactionType[] = await getTransactionTypes({ includeInactive: true });
+    const transactionType = transactionTypes.find((item) => item.id === transactionTypeId);
+    if (!transactionType) {
+      throw new AdminInputError("Ce type de transaction n'existe plus. Rechargez la page puis réessayez.");
+    }
 
-  const [transactionTypes, existingProperty]: [TransactionType[], Property | undefined] = await Promise.all([
-    getTransactionTypes({ includeInactive: true }),
-    id ? getPropertyById(id) : Promise.resolve(undefined),
-  ]);
-  const transactionType = transactionTypes.find((item) => item.id === transactionTypeId);
+    const status = getValue(formData, "status") as Property["status"];
+    const slug = await buildUniquePropertySlug(getValue(formData, "slug"), title, id);
 
-  if (!transactionType) {
-    redirect(`/admin/properties${id ? `/${id}` : "/new"}?error=missing-fields`);
-  }
+    const propertyInput = {
+      id: id ?? undefined,
+      title,
+      slug,
+      transactionTypeId,
+      propertyTypeId,
+      status: LISTING_STATUSES.includes(status) ? status : "draft",
+      featured: getBooleanValue(formData, "featured"),
+      isUnavailable: getBooleanValue(formData, "isUnavailable"),
+      city: getValue(formData, "city"),
+      neighborhood: getValue(formData, "neighborhood"),
+      fullAddress: getOptionalValue(formData, "fullAddress"),
+      price: readNumberField(formData, "price", "Prix", { required: true }) as number,
+      priceMode: derivePriceModeFromTransactionType(transactionType),
+      priceSuffix: null,
+      shortDescription: getValue(formData, "shortDescription"),
+      longDescription: getValue(formData, "longDescription"),
+      bedrooms: readNumberField(formData, "bedrooms", "Chambres", { integer: true }),
+      bathrooms: readNumberField(formData, "bathrooms", "Salles de bain", { integer: true }),
+      area: readNumberField(formData, "area", "Surface"),
+      areaUnit: "m²",
+      features: getJsonValue<string[]>(formData, "features", []),
+      images: getJsonValue<string[]>(formData, "images", []),
+      coverImage: getOptionalValue(formData, "coverImage"),
+      video: getOptionalValue(formData, "video"),
+      virtualTourUrl: null,
+      agentId: getNumberValue(formData, "agentId"),
+      seoTitle: getOptionalValue(formData, "seoTitle"),
+      seoDescription: getOptionalValue(formData, "seoDescription"),
+      ogImage: getOptionalValue(formData, "ogImage"),
+      sortOrder: getNumberValue(formData, "sortOrder") ?? 0,
+      publishedAt: null,
+    };
 
-  const slug = await buildUniquePropertySlug(rawSlug, title, id);
-
-  const propertyInput = {
-    id: id ?? undefined,
-    title,
-    slug,
-    transactionTypeId,
-    propertyTypeId,
-    status: getValue(formData, "status") as Property["status"],
-    featured: getBooleanValue(formData, "featured"),
-    isUnavailable: getBooleanValue(formData, "isUnavailable"),
-    city: getValue(formData, "city"),
-    neighborhood: getValue(formData, "neighborhood"),
-    fullAddress: getOptionalValue(formData, "fullAddress"),
-    price: Number(getValue(formData, "price")),
-    priceMode: derivePriceModeFromTransactionType(transactionType),
-    priceSuffix: null,
-    shortDescription: getValue(formData, "shortDescription"),
-    longDescription: getValue(formData, "longDescription"),
-    bedrooms: getNumberValue(formData, "bedrooms"),
-    bathrooms: getNumberValue(formData, "bathrooms"),
-    area: getNumberValue(formData, "area"),
-    areaUnit: getValue(formData, "areaUnit") || "sqft",
-    features: getJsonValue<string[]>(formData, "features", []),
-    images: getJsonValue<string[]>(formData, "images", []),
-    coverImage: getOptionalValue(formData, "coverImage"),
-    video: getOptionalValue(formData, "video"),
-    virtualTourUrl: null,
-    agentId: getNumberValue(formData, "agentId"),
-    seoTitle: getOptionalValue(formData, "seoTitle"),
-    seoDescription: getOptionalValue(formData, "seoDescription"),
-    ogImage: getOptionalValue(formData, "ogImage"),
-    sortOrder: getNumberValue(formData, "sortOrder") ?? 0,
-    publishedAt: null,
-  };
-
-  const savedId = await upsertProperty(propertyInput);
-  // Generate + store the English translation (Gemini). Never throws; on failure the
-  // French content is kept and the row is flagged needs_translation/failed.
-  await syncEntityTranslation("property", savedId, propertyInput as Record<string, unknown>);
-
-  revalidateSite(slug);
-  if (existingProperty?.slug && existingProperty.slug !== slug) {
-    revalidateSite(existingProperty.slug);
-  }
-  redirect(withSavedParam(`/admin/properties/${savedId}`));
+    const savedId = await upsertProperty(propertyInput);
+    await translateAfterResponse("property", savedId, propertyInput as Record<string, unknown>);
+    revalidateSite();
+    return withSavedParam(`/admin/properties/${savedId}`);
+  });
 }
 
 export async function deletePropertyAction(formData: FormData) {
   await requireAdminUser();
   const id = Number(getValue(formData, "id"));
-  const slug = getOptionalValue(formData, "slug") ?? undefined;
+  // Return to the same filtered list. Only a plain query string is accepted, so this
+  // can never redirect anywhere but /admin/properties.
+  const returnQuery = getValue(formData, "returnQuery");
   await deleteProperty(id);
-  revalidateSite(slug);
-  redirect("/admin/properties");
+  revalidateSite();
+  redirect(
+    `/admin/properties${returnQuery.startsWith("?") && returnQuery.length < 500 ? returnQuery : ""}`
+  );
 }
 
-export async function saveAgentAction(formData: FormData) {
-  await requireAdminUser();
-  const id = getNumberValue(formData, "id");
+export async function saveAgentAction(formData: FormData): Promise<AdminSaveResult> {
+  return runAdminSave(async () => {
+    const id = getNumberValue(formData, "id");
+    const name = getValue(formData, "name");
+    if (!name) throw new AdminInputError("Le nom de l'agent est obligatoire.");
 
-  const agentInput = {
-    id: id ?? undefined,
-    name: getValue(formData, "name"),
-    slug: getValue(formData, "slug"),
-    role: getValue(formData, "role"),
-    phone: getValue(formData, "phone"),
-    email: getValue(formData, "email"),
-    photoUrl: getOptionalValue(formData, "photoUrl"),
-    bio: getOptionalValue(formData, "bio"),
-    whatsapp: getOptionalValue(formData, "whatsapp"),
-    isPublished: getBooleanValue(formData, "isPublished"),
-    sortOrder: getNumberValue(formData, "sortOrder") ?? 0,
-    seoTitle: getOptionalValue(formData, "seoTitle"),
-    seoDescription: getOptionalValue(formData, "seoDescription"),
-  };
+    const agentInput = {
+      id: id ?? undefined,
+      name,
+      slug: slugify(getValue(formData, "slug") || name, "agent"),
+      role: getValue(formData, "role"),
+      phone: getValue(formData, "phone"),
+      email: getValue(formData, "email"),
+      photoUrl: getOptionalValue(formData, "photoUrl"),
+      bio: getOptionalValue(formData, "bio"),
+      whatsapp: getOptionalValue(formData, "whatsapp"),
+      isPublished: getBooleanValue(formData, "isPublished"),
+      sortOrder: getNumberValue(formData, "sortOrder") ?? 0,
+      seoTitle: getOptionalValue(formData, "seoTitle"),
+      seoDescription: getOptionalValue(formData, "seoDescription"),
+    };
 
-  const savedId = await upsertAgent(agentInput);
-  await syncEntityTranslation("agent", savedId, agentInput as Record<string, unknown>);
-
-  revalidateSite();
-  redirect(withSavedParam(`/admin/agents/${savedId}`));
+    const savedId = await upsertAgent(agentInput);
+    await translateAfterResponse("agent", savedId, agentInput as Record<string, unknown>);
+    revalidateSite();
+    return withSavedParam(`/admin/agents/${savedId}`);
+  });
 }
 
 export async function deleteAgentAction(formData: FormData) {
@@ -318,170 +393,192 @@ export async function deleteAgentAction(formData: FormData) {
   redirect("/admin/agents");
 }
 
-export async function savePropertyTypeAction(formData: FormData) {
-  await requireAdminUser();
-  const id = getNumberValue(formData, "id");
+export async function savePropertyTypeAction(formData: FormData): Promise<AdminSaveResult> {
+  return runAdminSave(async () => {
+    const id = getNumberValue(formData, "id");
+    const label = getValue(formData, "label");
+    if (!label) throw new AdminInputError("Le libellé est obligatoire.");
 
-  const propertyTypeInput = {
-    id: id ?? undefined,
-    label: getValue(formData, "label"),
-    slug: getValue(formData, "slug"),
-    description: getOptionalValue(formData, "description"),
-    imageUrl: getOptionalValue(formData, "imageUrl"),
-    isActive: getBooleanValue(formData, "isActive"),
-    sortOrder: getNumberValue(formData, "sortOrder") ?? 0,
-  };
+    const propertyTypeInput = {
+      id: id ?? undefined,
+      label,
+      slug: slugify(getValue(formData, "slug") || label, "type"),
+      description: getOptionalValue(formData, "description"),
+      imageUrl: getOptionalValue(formData, "imageUrl"),
+      isActive: getBooleanValue(formData, "isActive"),
+      sortOrder: getNumberValue(formData, "sortOrder") ?? 0,
+    };
 
-  const savedId = await upsertPropertyType(propertyTypeInput);
-  await syncEntityTranslation("property-type", savedId, propertyTypeInput as Record<string, unknown>);
+    const savedId = await upsertPropertyType(propertyTypeInput);
+    await translateAfterResponse("property-type", savedId, propertyTypeInput as Record<string, unknown>);
+    revalidateSite();
+    return withSavedParam(`/admin/property-types/${savedId}`);
+  });
+}
 
+// A type still used by listings can't be deleted: say so on the list page instead of
+// showing the generic error screen.
+async function deleteTaxonomy(remove: () => Promise<void>, listPath: string) {
+  try {
+    await remove();
+  } catch (error) {
+    console.error("[admin] Delete failed", error);
+    redirect(`${listPath}?error=in-use`);
+  }
   revalidateSite();
-  redirect(withSavedParam(`/admin/property-types/${savedId}`));
+  redirect(listPath);
 }
 
 export async function deletePropertyTypeAction(formData: FormData) {
   await requireAdminUser();
-  await deletePropertyType(Number(getValue(formData, "id")));
-  revalidateSite();
-  redirect("/admin/property-types");
+  await deleteTaxonomy(() => deletePropertyType(Number(getValue(formData, "id"))), "/admin/property-types");
 }
 
-export async function saveTransactionTypeAction(formData: FormData) {
-  await requireAdminUser();
-  const id = getNumberValue(formData, "id");
+export async function saveTransactionTypeAction(formData: FormData): Promise<AdminSaveResult> {
+  return runAdminSave(async () => {
+    const id = getNumberValue(formData, "id");
+    const label = getValue(formData, "label");
+    if (!label) throw new AdminInputError("Le libellé est obligatoire.");
 
-  const transactionTypeInput = {
-    id: id ?? undefined,
-    label: getValue(formData, "label"),
-    slug: getValue(formData, "slug"),
-    description: getOptionalValue(formData, "description"),
-    imageUrl: getOptionalValue(formData, "imageUrl"),
-    isActive: getBooleanValue(formData, "isActive"),
-    sortOrder: getNumberValue(formData, "sortOrder") ?? 0,
-    routePath: getValue(formData, "routePath"),
-    navLabel: getOptionalValue(formData, "navLabel"),
-    priceSuffix: getOptionalValue(formData, "priceSuffix"),
-    showInNavigation: getBooleanValue(formData, "showInNavigation"),
-  };
+    const transactionTypeInput = {
+      id: id ?? undefined,
+      label,
+      slug: slugify(getValue(formData, "slug") || label, "transaction"),
+      description: getOptionalValue(formData, "description"),
+      imageUrl: getOptionalValue(formData, "imageUrl"),
+      isActive: getBooleanValue(formData, "isActive"),
+      sortOrder: getNumberValue(formData, "sortOrder") ?? 0,
+      routePath: getValue(formData, "routePath"),
+      navLabel: getOptionalValue(formData, "navLabel"),
+      priceSuffix: getOptionalValue(formData, "priceSuffix"),
+      showInNavigation: getBooleanValue(formData, "showInNavigation"),
+    };
 
-  const savedId = await upsertTransactionType(transactionTypeInput);
-  await syncEntityTranslation("transaction-type", savedId, transactionTypeInput as Record<string, unknown>);
-
-  revalidateSite();
-  redirect(withSavedParam(`/admin/transaction-types/${savedId}`));
+    const savedId = await upsertTransactionType(transactionTypeInput);
+    await translateAfterResponse("transaction-type", savedId, transactionTypeInput as Record<string, unknown>);
+    revalidateSite();
+    return withSavedParam(`/admin/transaction-types/${savedId}`);
+  });
 }
 
 export async function deleteTransactionTypeAction(formData: FormData) {
   await requireAdminUser();
-  await deleteTransactionType(Number(getValue(formData, "id")));
-  revalidateSite();
-  redirect("/admin/transaction-types");
+  await deleteTaxonomy(() => deleteTransactionType(Number(getValue(formData, "id"))), "/admin/transaction-types");
 }
 
-export async function saveNavigationAction(formData: FormData) {
-  await requireAdminUser();
+export async function saveNavigationAction(formData: FormData): Promise<AdminSaveResult> {
+  return runAdminSave(async () => {
+    const links = getJsonValue<Array<{ label?: string; href?: string; isEnabled?: string }>>(
+      formData,
+      "links",
+      []
+    ).map((link) => ({
+      label: link.label ?? "",
+      href: link.href ?? "",
+      isEnabled: link.isEnabled === "true",
+    }));
 
-  const links = getJsonValue<Array<{ label?: string; href?: string; isEnabled?: string }>>(
-    formData,
-    "links",
-    []
-  ).map((link) => ({
-    label: link.label ?? "",
-    href: link.href ?? "",
-    isEnabled: link.isEnabled === "true",
-  }));
+    const input: NavigationSettings = {
+      logoUrl: getValue(formData, "logoUrl"),
+      logoAlt: getValue(formData, "logoAlt"),
+      links,
+    };
 
-  const input: NavigationSettings = {
-    logoUrl: getValue(formData, "logoUrl"),
-    logoAlt: getValue(formData, "logoAlt"),
-    links,
-  };
-
-  await updateNavigationSettings(input);
-  await syncEntityTranslation("navigation-settings", "1", input as unknown as Record<string, unknown>);
-  revalidateSite();
-  redirect(withSavedParam("/admin/navigation"));
+    await updateNavigationSettings(input);
+    await translateAfterResponse("navigation-settings", "1", input as unknown as Record<string, unknown>);
+    revalidateSite();
+    return withSavedParam("/admin/navigation");
+  });
 }
 
-export async function saveFooterAction(formData: FormData) {
-  await requireAdminUser();
+export async function saveFooterAction(formData: FormData): Promise<AdminSaveResult> {
+  return runAdminSave(async () => {
+    const parseLinks = (key: string) =>
+      getJsonValue<Array<{ label?: string; href?: string; isEnabled?: string }>>(formData, key, []).map(
+        (item) => ({
+          label: item.label ?? "",
+          href: item.href ?? "",
+          isEnabled: item.isEnabled === "true",
+        })
+      );
 
-  const parseLinks = (key: string) =>
-    getJsonValue<Array<{ label?: string; href?: string; isEnabled?: string }>>(formData, key, []).map(
-      (item) => ({
-        label: item.label ?? "",
-        href: item.href ?? "",
-        isEnabled: item.isEnabled === "true",
-      })
+    const input: FooterSettings = {
+      brandText: getValue(formData, "brandText"),
+      quickLinks: parseLinks("quickLinks"),
+      propertyLinks: parseLinks("propertyLinks"),
+      socialLinks: parseLinks("socialLinks"),
+      legalLinks: parseLinks("legalLinks"),
+    };
+
+    await updateFooterSettings(input);
+    await translateAfterResponse("footer-settings", "1", input as unknown as Record<string, unknown>);
+    revalidateSite();
+    return withSavedParam("/admin/footer");
+  });
+}
+
+export async function saveSiteSettingsAction(formData: FormData): Promise<AdminSaveResult> {
+  return runAdminSave(async () => {
+    const { currencyCode, currencyLocale } = normalizeCurrency(
+      getValue(formData, "currencyCode"),
+      getValue(formData, "currencyLocale")
     );
 
-  const input: FooterSettings = {
-    brandText: getValue(formData, "brandText"),
-    quickLinks: parseLinks("quickLinks"),
-    propertyLinks: parseLinks("propertyLinks"),
-    socialLinks: parseLinks("socialLinks"),
-    legalLinks: parseLinks("legalLinks"),
-  };
+    // Canonical URLs, the sitemap and social previews are built from this value.
+    const rawSiteUrl = getValue(formData, "siteUrl");
+    const siteUrl = rawSiteUrl ? normalizeSiteOrigin(rawSiteUrl) : "";
+    if (siteUrl === null) {
+      throw new AdminInputError(
+        `L'URL du site « ${rawSiteUrl} » n'est pas valide. Exemple attendu : https://mdkimmobilier.com`
+      );
+    }
 
-  await updateFooterSettings(input);
-  await syncEntityTranslation("footer-settings", "1", input as unknown as Record<string, unknown>);
-  revalidateSite();
-  redirect(withSavedParam("/admin/footer"));
+    const input: SiteSettings = {
+      siteName: getValue(formData, "siteName"),
+      siteUrl,
+      siteDescription: getValue(formData, "siteDescription"),
+      siteKeywords: getJsonValue<string[]>(formData, "siteKeywords", []),
+      defaultOgImage: getValue(formData, "defaultOgImage"),
+      logoUrl: getValue(formData, "logoUrl"),
+      logoAlt: getValue(formData, "logoAlt"),
+      contactEmail: getValue(formData, "contactEmail"),
+      contactPhone: getValue(formData, "contactPhone"),
+      whatsappNumber: getValue(formData, "whatsappNumber"),
+      companyAddress: getValue(formData, "companyAddress"),
+      currencyCode,
+      currencyLocale,
+      copyrightText: getValue(formData, "copyrightText"),
+      defaultSeoTitle: getValue(formData, "defaultSeoTitle"),
+      defaultSeoDescription: getValue(formData, "defaultSeoDescription"),
+    };
+
+    await updateSiteSettings(input);
+    await translateAfterResponse("site-settings", "1", input as unknown as Record<string, unknown>);
+    revalidateSite();
+    return withSavedParam("/admin/settings");
+  });
 }
 
-export async function saveSiteSettingsAction(formData: FormData) {
-  await requireAdminUser();
+export async function savePageContentAction(formData: FormData): Promise<AdminSaveResult> {
+  return runAdminSave(async () => {
+    const pageKey = getValue(formData, "pageKey") as PageKey;
+    const content = parsePageContent(pageKey, formData);
 
-  const { currencyCode, currencyLocale } = normalizeCurrency(
-    getValue(formData, "currencyCode"),
-    getValue(formData, "currencyLocale")
-  );
+    const record: PageRecord<PageKey> = {
+      pageKey,
+      title: getValue(formData, "title"),
+      seoTitle: getOptionalValue(formData, "seoTitle"),
+      seoDescription: getOptionalValue(formData, "seoDescription"),
+      ogImageUrl: getOptionalValue(formData, "ogImageUrl"),
+      content,
+      updatedAt: new Date().toISOString(),
+    };
 
-  const input: SiteSettings = {
-    siteName: getValue(formData, "siteName"),
-    siteUrl: getValue(formData, "siteUrl"),
-    siteDescription: getValue(formData, "siteDescription"),
-    siteKeywords: getJsonValue<string[]>(formData, "siteKeywords", []),
-    defaultOgImage: getValue(formData, "defaultOgImage"),
-    logoUrl: getValue(formData, "logoUrl"),
-    logoAlt: getValue(formData, "logoAlt"),
-    contactEmail: getValue(formData, "contactEmail"),
-    contactPhone: getValue(formData, "contactPhone"),
-    whatsappNumber: getValue(formData, "whatsappNumber"),
-    companyAddress: getValue(formData, "companyAddress"),
-    currencyCode,
-    currencyLocale,
-    copyrightText: getValue(formData, "copyrightText"),
-    defaultSeoTitle: getValue(formData, "defaultSeoTitle"),
-    defaultSeoDescription: getValue(formData, "defaultSeoDescription"),
-  };
-
-  await updateSiteSettings(input);
-  await syncEntityTranslation("site-settings", "1", input as unknown as Record<string, unknown>);
-  revalidateSite();
-  redirect(withSavedParam("/admin/settings"));
-}
-
-export async function savePageContentAction(formData: FormData) {
-  await requireAdminUser();
-
-  const pageKey = getValue(formData, "pageKey") as PageKey;
-  const content = parsePageContent(pageKey, formData);
-
-  const record: PageRecord<PageKey> = {
-    pageKey,
-    title: getValue(formData, "title"),
-    seoTitle: getOptionalValue(formData, "seoTitle"),
-    seoDescription: getOptionalValue(formData, "seoDescription"),
-    ogImageUrl: getOptionalValue(formData, "ogImageUrl"),
-    content,
-    updatedAt: new Date().toISOString(),
-  };
-
-  await updatePageContent(record);
-  await syncEntityTranslation("page-content", pageKey, record as unknown as Record<string, unknown>);
-  revalidateSite();
-  redirect(withSavedParam(`/admin/content/${pageKey}`));
+    await updatePageContent(record);
+    await translateAfterResponse("page-content", pageKey, record as unknown as Record<string, unknown>);
+    revalidateSite();
+    return withSavedParam(`/admin/content/${pageKey}`);
+  });
 }
 
 async function loadEntityForTranslation(
@@ -514,32 +611,19 @@ async function loadEntityForTranslation(
   }
 }
 
-// Forces a fresh Gemini translation for one entity. Backs the admin "Re-translate" button.
-export async function retranslateEntityAction(formData: FormData) {
+// Forces a fresh translation for one entity (the admin "Re-traduire" button). Returns the
+// outcome instead of redirecting, so unsaved edits in the surrounding page are kept.
+export async function retranslateEntityAction(entityType: TranslatableEntityType, entityId: string) {
   await requireAdminUser();
-  const entityType = getValue(formData, "entityType") as TranslatableEntityType;
-  const entityId = getValue(formData, "entityId");
-  const redirectTo = getValue(formData, "redirectTo") || "/admin";
-
   const entity = await loadEntityForTranslation(entityType, entityId);
-  if (entity) {
-    await syncEntityTranslation(entityType, entityId, entity as Record<string, unknown>, { force: true });
-    revalidateSite();
+  if (!entity) {
+    return { status: "failed" as const, error: "Contenu introuvable." };
   }
-
-  const separator = redirectTo.includes("?") ? "&" : "?";
-  redirect(`${redirectTo}${separator}translated=1`);
-}
-
-// Translates one batch of not-yet-translated content. The admin Translations page
-// calls this repeatedly until nothing remains (keeps each request within time limits).
-export async function translatePendingBatchAction(): Promise<TranslateBatchResult> {
-  await requireAdminUser();
-  const result = await translatePendingBatch(6);
-  if (result.translatedNow > 0) {
-    revalidateSite();
-  }
-  return result;
+  const result = await syncEntityTranslation(entityType, entityId, entity as Record<string, unknown>, {
+    force: true,
+  });
+  revalidateSite();
+  return { status: result.status, error: result.error };
 }
 
 // Verifies the Gemini key/model/connection with one tiny translation; surfaces the exact error.
@@ -601,7 +685,8 @@ function parsePageContent<TPageKey extends PageKey>(
           title: getValue(formData, "featuredTitle"),
           ctaLabel: getValue(formData, "featuredCtaLabel"),
           ctaHref: getValue(formData, "featuredCtaHref"),
-          limit: getNumberValue(formData, "featuredLimit") ?? 6,
+          // A negative value used to reach SQL as "LIMIT -1" and break the home page.
+          limit: Math.min(24, Math.max(1, Math.round(getNumberValue(formData, "featuredLimit") ?? 6))),
         },
         testimonials: {
           eyebrow: getValue(formData, "testimonialsEyebrow"),
@@ -634,7 +719,7 @@ function parsePageContent<TPageKey extends PageKey>(
             })
           ),
         },
-      } as PageContentMap[TPageKey];
+      } as unknown as PageContentMap[TPageKey];
     case "buy":
       return {
         hero: {
@@ -662,7 +747,7 @@ function parsePageContent<TPageKey extends PageKey>(
           title: getValue(formData, "listingTitle"),
           description: getValue(formData, "listingDescription"),
         },
-      } as PageContentMap[TPageKey];
+      } as unknown as PageContentMap[TPageKey];
     case "rent":
       return {
         hero: {
@@ -687,7 +772,7 @@ function parsePageContent<TPageKey extends PageKey>(
           title: getValue(formData, "listingTitle"),
           description: getValue(formData, "listingDescription"),
         },
-      } as PageContentMap[TPageKey];
+      } as unknown as PageContentMap[TPageKey];
     case "daily-rent":
       return {
         hero: {
@@ -719,7 +804,7 @@ function parsePageContent<TPageKey extends PageKey>(
           title: getValue(formData, "listingTitle"),
           description: getValue(formData, "listingDescription"),
         },
-      } as PageContentMap[TPageKey];
+      } as unknown as PageContentMap[TPageKey];
     case "about":
       return {
         hero: {
@@ -742,7 +827,7 @@ function parsePageContent<TPageKey extends PageKey>(
           title: getValue(formData, "valuesTitle"),
           items: getJsonValue(formData, "valueItems", []),
         },
-      } as PageContentMap[TPageKey];
+      } as unknown as PageContentMap[TPageKey];
     case "contact":
       return {
         hero: {
@@ -770,7 +855,7 @@ function parsePageContent<TPageKey extends PageKey>(
           title: getValue(formData, "formTitle"),
           submitLabel: getValue(formData, "submitLabel"),
         },
-      } as PageContentMap[TPageKey];
+      } as unknown as PageContentMap[TPageKey];
     default:
       return getSeedPage(pageKey);
   }

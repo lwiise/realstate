@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import type {
   Agent,
@@ -20,8 +21,6 @@ import * as localCms from "@/lib/cms-local";
 import * as remoteCms from "@/lib/cms-remote";
 import { isRemoteDatabaseConfigured } from "@/lib/remote-db";
 
-let remoteReadWarningShown = false;
-
 // Shared cache tag for all public CMS reads. revalidateSite() (in app/admin/actions.ts)
 // calls revalidateTag(CMS_CACHE_TAG) after every write so edits appear immediately,
 // while the revalidate window below caps staleness if a revalidation is ever missed.
@@ -35,43 +34,55 @@ function useRemoteCms() {
   return isRemoteDatabaseConfigured();
 }
 
-function canUseRemoteReads() {
-  return useRemoteCms();
-}
-
-function formatErrorMessage(error: unknown) {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return "Unknown remote CMS error";
-}
-
-function warnRemoteReadFallback(error: unknown) {
-  if (remoteReadWarningShown) {
-    return;
-  }
-
-  remoteReadWarningShown = true;
-  console.warn(
-    `[cms] Remote CMS read failed, falling back to local seed data. ${formatErrorMessage(error)}`
-  );
-}
-
+// With a remote database configured, a failed read must throw. It used to fall back to
+// the local seed database, which shows visitors DEMO listings and prices — and
+// unstable_cache then kept that fake data for up to an hour. A thrown error is never
+// cached, so the next request simply retries (and an already-cached page stays served).
 async function readWithFallback<T>(
   remoteReader: () => Promise<T>,
   localReader: () => T | Promise<T>
 ) {
-  if (!canUseRemoteReads()) {
-    return Promise.resolve(localReader());
+  if (!useRemoteCms()) {
+    return localReader();
   }
 
-  try {
-    return await remoteReader();
-  } catch (error) {
-    warnRemoteReadFallback(error);
-    return Promise.resolve(localReader());
-  }
+  return remoteReader();
+}
+
+/**
+ * A public CMS read: cached across requests (tag "cms", refreshed by every admin save)
+ * and deduplicated within one render — the layout, navbar, footer, page and metadata all
+ * ask for the site settings, and unstable_cache alone ran one query per caller on a miss.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function cachedRead<T extends (...args: any[]) => Promise<any>>(read: T, key: string): T {
+  return cache(unstable_cache(read, [key], CMS_CACHE_OPTIONS));
+}
+
+/**
+ * Listing pages only need what a card shows. Dropping descriptions, galleries, agents and
+ * their English text keeps each cached list ~5x smaller (it used to be ~700 KB per
+ * filter combination) and makes every listing page lighter.
+ */
+function toListingCard(property: Property): Property {
+  const en = property.translationEn ?? {};
+  return {
+    ...property,
+    shortDescription: "",
+    longDescription: "",
+    features: [],
+    images: property.images.slice(0, 1),
+    video: null,
+    agent: null,
+    seoTitle: null,
+    seoDescription: null,
+    translationEn: {
+      title: en.title,
+      transactionType: en.transactionType,
+      propertyType: en.propertyType,
+      priceSuffix: en.priceSuffix,
+    },
+  };
 }
 
 async function writeWithProvider<T>(
@@ -85,10 +96,9 @@ async function writeWithProvider<T>(
   return Promise.resolve(localWriter());
 }
 
-export const getSiteSettings = unstable_cache(
+export const getSiteSettings = cachedRead(
   () => readWithFallback(() => remoteCms.getSiteSettingsRemote(), () => localCms.getSiteSettings()),
-  ["cms:getSiteSettings"],
-  CMS_CACHE_OPTIONS
+  "cms:getSiteSettings"
 );
 
 export async function updateSiteSettings(input: SiteSettings) {
@@ -98,10 +108,9 @@ export async function updateSiteSettings(input: SiteSettings) {
   );
 }
 
-export const getNavigationSettings = unstable_cache(
+export const getNavigationSettings = cachedRead(
   () => readWithFallback(() => remoteCms.getNavigationSettingsRemote(), () => localCms.getNavigationSettings()),
-  ["cms:getNavigationSettings"],
-  CMS_CACHE_OPTIONS
+  "cms:getNavigationSettings"
 );
 
 export async function updateNavigationSettings(input: NavigationSettings) {
@@ -111,10 +120,9 @@ export async function updateNavigationSettings(input: NavigationSettings) {
   );
 }
 
-export const getFooterSettings = unstable_cache(
+export const getFooterSettings = cachedRead(
   () => readWithFallback(() => remoteCms.getFooterSettingsRemote(), () => localCms.getFooterSettings()),
-  ["cms:getFooterSettings"],
-  CMS_CACHE_OPTIONS
+  "cms:getFooterSettings"
 );
 
 export async function updateFooterSettings(input: FooterSettings) {
@@ -126,11 +134,10 @@ export async function updateFooterSettings(input: FooterSettings) {
 
 // unstable_cache can't carry the generic through, so cache a non-generic version
 // and re-expose the original generic signature via a thin typed wrapper.
-const getPageContentCached = unstable_cache(
+const getPageContentCached = cachedRead(
   (pageKey: PageKey) =>
     readWithFallback(() => remoteCms.getPageContentRemote(pageKey), () => localCms.getPageContent(pageKey)),
-  ["cms:getPageContent"],
-  CMS_CACHE_OPTIONS
+  "cms:getPageContent"
 );
 
 export function getPageContent<TPageKey extends PageKey>(pageKey: TPageKey) {
@@ -169,19 +176,30 @@ export async function getTranslationMeta(
   );
 }
 
-export const getTransactionTypes = unstable_cache(
-  (options?: { includeInactive?: boolean }) =>
-    readWithFallback(() => remoteCms.getTransactionTypesRemote(options), () => localCms.getTransactionTypes(options)),
-  ["cms:getTransactionTypes"],
-  CMS_CACHE_OPTIONS
+const getTransactionTypesCached = cachedRead(
+  (includeInactive: boolean) =>
+    readWithFallback(
+      () => remoteCms.getTransactionTypesRemote({ includeInactive }),
+      () => localCms.getTransactionTypes({ includeInactive })
+    ),
+  "cms:getTransactionTypes"
 );
 
-export const findTransactionType = unstable_cache(
-  (value?: string | null) =>
-    readWithFallback(() => remoteCms.findTransactionTypeRemote(value), () => localCms.findTransactionType(value)),
-  ["cms:findTransactionType"],
-  CMS_CACHE_OPTIONS
-);
+export function getTransactionTypes(options?: { includeInactive?: boolean }) {
+  return getTransactionTypesCached(Boolean(options?.includeInactive));
+}
+
+// Resolved from the cached list (it used to run its own query per lookup).
+export async function findTransactionType(value?: string | null) {
+  if (!value) return undefined;
+  const normalized = value.trim().toLowerCase();
+  return (await getTransactionTypes({ includeInactive: true })).find(
+    (item) =>
+      item.slug.toLowerCase() === normalized ||
+      item.label.toLowerCase() === normalized ||
+      item.routePath.replace("/", "").toLowerCase() === normalized
+  );
+}
 
 export async function upsertTransactionType(input: Omit<TransactionType, "id"> & { id?: number }) {
   return writeWithProvider(
@@ -197,24 +215,28 @@ export async function deleteTransactionType(id: number) {
   );
 }
 
-export const getPropertyTypes = unstable_cache(
-  (options?: { includeInactive?: boolean }) =>
-    readWithFallback(() => remoteCms.getPropertyTypesRemote(options), () => localCms.getPropertyTypes(options)),
-  ["cms:getPropertyTypes"],
-  CMS_CACHE_OPTIONS
+const getPropertyTypesCached = cachedRead(
+  (includeInactive: boolean) =>
+    readWithFallback(
+      () => remoteCms.getPropertyTypesRemote({ includeInactive }),
+      () => localCms.getPropertyTypes({ includeInactive })
+    ),
+  "cms:getPropertyTypes"
 );
 
-export const findPropertyType = unstable_cache(
-  (value?: string | string[] | null) => {
-    const normalized = Array.isArray(value) ? value[0] : value;
-    return readWithFallback(
-      () => remoteCms.findPropertyTypeRemote(normalized),
-      () => localCms.findPropertyType(normalized)
-    );
-  },
-  ["cms:findPropertyType"],
-  CMS_CACHE_OPTIONS
-);
+export function getPropertyTypes(options?: { includeInactive?: boolean }) {
+  return getPropertyTypesCached(Boolean(options?.includeInactive));
+}
+
+// Resolved from the cached list (it used to run its own query per lookup).
+export async function findPropertyType(value?: string | string[] | null) {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  return (await getPropertyTypes({ includeInactive: true })).find(
+    (item) => item.slug.toLowerCase() === normalized || item.label.toLowerCase() === normalized
+  );
+}
 
 export async function upsertPropertyType(input: Omit<PropertyType, "id"> & { id?: number }) {
   return writeWithProvider(
@@ -230,17 +252,15 @@ export async function deletePropertyType(id: number) {
   );
 }
 
-export const getAgents = unstable_cache(
+export const getAgents = cachedRead(
   (options?: { includeUnpublished?: boolean }) =>
     readWithFallback(() => remoteCms.getAgentsRemote(options), () => localCms.getAgents(options)),
-  ["cms:getAgents"],
-  CMS_CACHE_OPTIONS
+  "cms:getAgents"
 );
 
-export const getAgentById = unstable_cache(
+export const getAgentById = cachedRead(
   (id: number) => readWithFallback(() => remoteCms.getAgentByIdRemote(id), () => localCms.getAgentById(id)),
-  ["cms:getAgentById"],
-  CMS_CACHE_OPTIONS
+  "cms:getAgentById"
 );
 
 export async function upsertAgent(
@@ -259,66 +279,79 @@ export async function deleteAgent(id: number) {
   );
 }
 
-export const getProperties = unstable_cache(
-  (filters: PropertyFilters = {}, options?: { includeDrafts?: boolean }) =>
-    readWithFallback(
-      () => remoteCms.getPropertiesRemote(filters, options),
-      () => localCms.getProperties(filters, options)
-    ),
-  ["cms:getProperties"],
-  CMS_CACHE_OPTIONS
+/** Published listings as card data (see toListingCard) — for listing pages and the sitemap. */
+export const getProperties = cachedRead(
+  async (filters: PropertyFilters = {}) =>
+    (
+      await readWithFallback(
+        () => remoteCms.getPropertiesRemote(filters),
+        () => localCms.getProperties(filters)
+      )
+    ).map(toListingCard),
+  "cms:getProperties"
 );
 
-export const getPropertyBySlug = unstable_cache(
+export const getPropertyBySlug = cachedRead(
   (slug: string) => readWithFallback(() => remoteCms.getPropertyBySlugRemote(slug), () => localCms.getPropertyBySlug(slug)),
-  ["cms:getPropertyBySlug"],
-  CMS_CACHE_OPTIONS
+  "cms:getPropertyBySlug"
 );
 
-export const getPropertyById = unstable_cache(
+export const getPropertyById = cachedRead(
   (id: number) => readWithFallback(() => remoteCms.getPropertyByIdRemote(id), () => localCms.getPropertyById(id)),
-  ["cms:getPropertyById"],
-  CMS_CACHE_OPTIONS
+  "cms:getPropertyById"
 );
 
-export const getFeaturedProperties = unstable_cache(
-  (limit = 6) => readWithFallback(() => remoteCms.getFeaturedPropertiesRemote(limit), () => localCms.getFeaturedProperties(limit)),
-  ["cms:getFeaturedProperties"],
-  CMS_CACHE_OPTIONS
+export const getFeaturedProperties = cachedRead(
+  async (limit: number = 6) =>
+    (
+      await readWithFallback(
+        () => remoteCms.getFeaturedPropertiesRemote(limit),
+        () => localCms.getFeaturedProperties(limit)
+      )
+    ).map(toListingCard),
+  "cms:getFeaturedProperties"
 );
 
-export const getSimilarProperties = unstable_cache(
-  (currentId: number, transactionTypeSlug: string, propertyTypeSlug: string, limit = 4) =>
-    readWithFallback(
-      () => remoteCms.getSimilarPropertiesRemote(currentId, transactionTypeSlug, propertyTypeSlug, limit),
-      () => localCms.getSimilarProperties(currentId, transactionTypeSlug, propertyTypeSlug, limit)
-    ),
-  ["cms:getSimilarProperties"],
-  CMS_CACHE_OPTIONS
+export const getSimilarProperties = cachedRead(
+  async (currentId: number, transactionTypeSlug: string, propertyTypeSlug: string, limit: number = 4) =>
+    (
+      await readWithFallback(
+        () => remoteCms.getSimilarPropertiesRemote(currentId, transactionTypeSlug, propertyTypeSlug, limit),
+        () => localCms.getSimilarProperties(currentId, transactionTypeSlug, propertyTypeSlug, limit)
+      )
+    ).map(toListingCard),
+  "cms:getSimilarProperties"
 );
 
-export const getPropertyCities = unstable_cache(
+export const getPropertyCities = cachedRead(
   (filters?: Pick<PropertyFilters, "transactionSlug" | "propertyTypeSlug">) =>
     readWithFallback(() => remoteCms.getPropertyCitiesRemote(filters), () => localCms.getPropertyCities(filters)),
-  ["cms:getPropertyCities"],
-  CMS_CACHE_OPTIONS
+  "cms:getPropertyCities"
 );
 
-// Count helpers return a Map, which is not safely serializable by unstable_cache,
-// so they stay uncached. They are single COUNT aggregates and therefore cheap.
-export async function getPropertyCountByType(transactionSlug?: string) {
-  return readWithFallback(
-    () => remoteCms.getPropertyCountByTypeRemote(transactionSlug),
-    () => localCms.getPropertyCountByType(transactionSlug)
-  );
-}
+// Counts are cached as plain objects (a Map isn't serializable by unstable_cache; they
+// used to be uncached, i.e. a database query on every listing page view).
+export const getPropertyCountByType = cachedRead(
+  async (transactionSlug?: string): Promise<Record<string, number>> =>
+    Object.fromEntries(
+      await readWithFallback(
+        () => remoteCms.getPropertyCountByTypeRemote(transactionSlug),
+        () => localCms.getPropertyCountByType(transactionSlug)
+      )
+    ),
+  "cms:getPropertyCountByType"
+);
 
-export async function getPropertyCountsByTransaction() {
-  return readWithFallback(
-    () => remoteCms.getPropertyCountsByTransactionRemote(),
-    () => localCms.getPropertyCountsByTransaction()
-  );
-}
+export const getPropertyCountsByTransaction = cachedRead(
+  async (): Promise<Record<string, number>> =>
+    Object.fromEntries(
+      await readWithFallback(
+        () => remoteCms.getPropertyCountsByTransactionRemote(),
+        () => localCms.getPropertyCountsByTransaction()
+      )
+    ),
+  "cms:getPropertyCountsByTransaction"
+);
 
 export async function upsertProperty(
   input: Omit<
@@ -355,7 +388,7 @@ export async function getMediaAssets() {
 
 export async function createMediaAsset(input: Omit<MediaAsset, "id" | "createdAt">) {
   return writeWithProvider(
-    () => remoteCms.createMediaAssetRemote(input),
+    () => remoteCms.createMediaAssetRemote({ ...input, altText: input.altText ?? null }),
     () => localCms.createMediaAsset(input)
   );
 }

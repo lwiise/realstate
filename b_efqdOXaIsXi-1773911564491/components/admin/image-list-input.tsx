@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { GripVertical, Link2, Loader2, Plus, UploadCloud, X } from "lucide-react";
 import { uploadAdminAsset } from "@/components/admin/admin-asset-upload";
 import { useAdminUploads } from "@/components/admin/admin-upload-context";
-import type { MediaAsset } from "@/lib/cms-types";
+import type { MediaLibraryItem } from "@/lib/cms-types";
+import { SiteImage } from "@/components/site-image";
 
 // Number of files uploaded in parallel during a bulk upload. Uploads go directly to
 // Supabase via signed URLs (see admin-asset-upload.ts), so a small pool is plenty.
@@ -14,7 +15,7 @@ interface ImageListInputProps {
   name: string;
   label: string;
   defaultValue?: string[];
-  library?: MediaAsset[];
+  library?: MediaLibraryItem[];
   helpText?: string;
 }
 
@@ -118,6 +119,7 @@ export function ImageListInput({
 
     let cursor = 0;
     let failures = 0;
+    let firstError = "";
     let lastWarning = "";
 
     const worker = async () => {
@@ -137,6 +139,7 @@ export function ImageListInput({
           if (result.warning) lastWarning = result.warning;
         } catch (error) {
           failures += 1;
+          if (!firstError && error instanceof Error) firstError = error.message;
           console.error("[admin] Bulk image upload failed", error);
           revokePreview(current.id);
           setItems((list) => list.filter((item) => item.id !== current.id));
@@ -154,7 +157,9 @@ export function ImageListInput({
     setProgress(null);
     if (failures > 0) {
       setMessage(
-        `${failures} image${failures > 1 ? "s n'ont pas pu être téléversées" : " n'a pas pu être téléversée"}.`
+        `${failures} image${failures > 1 ? "s n'ont pas pu être téléversées" : " n'a pas pu être téléversée"}.${
+          firstError ? ` ${firstError}` : ""
+        }`
       );
       setMessageTone("error");
     } else if (lastWarning) {
@@ -300,13 +305,15 @@ export function ImageListInput({
                 item.uploading ? "cursor-default" : "cursor-grab active:cursor-grabbing"
               }`}
             >
-              <div className="aspect-square">
+              <div className="relative aspect-square">
                 {item.previewUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  // Small resized preview (the originals are several MB each).
+                  <SiteImage
                     src={item.previewUrl}
                     alt={`${label} ${index + 1}`}
-                    className="h-full w-full object-cover"
+                    fill
+                    sizes="160px"
+                    className="object-cover"
                     draggable={false}
                   />
                 ) : null}
@@ -319,7 +326,7 @@ export function ImageListInput({
 
               {/* Drag affordance */}
               {!item.uploading ? (
-                <span className="absolute right-1.5 top-1.5 rounded bg-black/50 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                <span className="absolute right-1.5 top-1.5 rounded bg-black/50 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
                   <GripVertical className="h-3.5 w-3.5" />
                 </span>
               ) : null}
@@ -334,7 +341,7 @@ export function ImageListInput({
                   type="button"
                   onClick={() => removeItem(item.id)}
                   aria-label="Supprimer l'image"
-                  className="absolute bottom-1.5 right-1.5 inline-flex items-center justify-center rounded-full bg-black/60 p-1.5 text-white opacity-0 transition-all hover:bg-destructive group-hover:opacity-100"
+                  className="absolute bottom-1.5 right-1.5 inline-flex items-center justify-center rounded-full bg-black/60 p-1.5 text-white opacity-0 transition-all hover:bg-destructive group-hover:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
