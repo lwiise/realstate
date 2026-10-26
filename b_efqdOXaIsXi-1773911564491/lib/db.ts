@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { AREA_DRIFT_TOLERANCE } from "@/lib/area";
 import {
   getSeedMediaUrls,
   getSeedPage,
@@ -673,6 +674,10 @@ export function getDb() {
 
   migrateDatabase(db);
   seedDatabase(db);
+  // Surfaces saved as 191.99 instead of 192 (see lib/area.ts).
+  db.prepare(
+    "UPDATE properties SET area = ROUND(area) WHERE area IS NOT NULL AND area <> ROUND(area) AND ABS(area - ROUND(area)) <= ?"
+  ).run(AREA_DRIFT_TOLERANCE + 1e-9);
 
   globalThis.__mdkDatabase = db;
   return db;

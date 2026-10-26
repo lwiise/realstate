@@ -5,7 +5,9 @@ import Link from "next/link";
 import { Search, X } from "lucide-react";
 import { deletePropertyAction } from "@/app/admin/actions";
 import { AdminDeleteSubmit } from "@/components/admin/admin-delete-submit";
+import { isAreaToReview } from "@/lib/area";
 import type { ListingStatus } from "@/lib/cms-types";
+import { formatArea } from "@/lib/data";
 
 export interface AdminPropertyRow {
   id: number;
@@ -20,6 +22,7 @@ export interface AdminPropertyRow {
   isUnavailable: boolean;
   city: string;
   neighborhood: string;
+  area: number | null;
 }
 
 export interface AdminPropertyFilters {
@@ -27,6 +30,8 @@ export interface AdminPropertyFilters {
   type: string;
   transaction: string;
   status: string;
+  // "surface": only listings whose surface needs checking (e.g. 299,45 m²).
+  check: string;
 }
 
 interface PropertyListProps {
@@ -56,6 +61,7 @@ function buildQueryString(filters: AdminPropertyFilters) {
   if (filters.type) params.set("type", filters.type);
   if (filters.transaction) params.set("transaction", filters.transaction);
   if (filters.status) params.set("status", filters.status);
+  if (filters.check) params.set("check", filters.check);
   const query = params.toString();
   return query ? `?${query}` : "";
 }
@@ -97,6 +103,11 @@ export function PropertyList({
     return counts;
   }, [properties]);
 
+  const areaReviewCount = useMemo(
+    () => properties.filter((property) => isAreaToReview(property.area)).length,
+    [properties]
+  );
+
   const visibleProperties = useMemo(() => {
     const tokens = normalize(deferredQuery).split(/\s+/).filter(Boolean);
     return searchIndex
@@ -104,10 +115,11 @@ export function PropertyList({
         if (filters.type && String(property.propertyTypeId) !== filters.type) return false;
         if (filters.transaction && String(property.transactionTypeId) !== filters.transaction) return false;
         if (filters.status && property.status !== filters.status) return false;
+        if (filters.check === "surface" && !isAreaToReview(property.area)) return false;
         return tokens.every((token) => haystack.includes(token));
       })
       .map(({ property }) => property);
-  }, [searchIndex, deferredQuery, filters.type, filters.transaction, filters.status]);
+  }, [searchIndex, deferredQuery, filters.type, filters.transaction, filters.status, filters.check]);
 
   const queryString = buildQueryString(filters);
 
@@ -138,7 +150,10 @@ export function PropertyList({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const hasActiveFilters = Boolean(filters.q.trim() || filters.type || filters.transaction || filters.status);
+  const hasActiveFilters = Boolean(
+    filters.q.trim() || filters.type || filters.transaction || filters.status || filters.check
+  );
+  const emptyFilters: AdminPropertyFilters = { q: "", type: "", transaction: "", status: "", check: "" };
   const updateFilter = (key: keyof AdminPropertyFilters, value: string) =>
     setFilters((current) => ({ ...current, [key]: value }));
 
@@ -223,10 +238,25 @@ export function PropertyList({
             </select>
           </label>
 
+          {areaReviewCount > 0 || filters.check ? (
+            <button
+              type="button"
+              aria-pressed={filters.check === "surface"}
+              onClick={() => updateFilter("check", filters.check === "surface" ? "" : "surface")}
+              className={`h-11 rounded-md border px-4 text-xs uppercase tracking-wide transition-colors ${
+                filters.check === "surface"
+                  ? "border-amber-500 bg-amber-50 text-amber-800"
+                  : "border-amber-300 text-amber-800 hover:border-amber-500"
+              }`}
+            >
+              Surfaces à vérifier ({areaReviewCount})
+            </button>
+          ) : null}
+
           {hasActiveFilters ? (
             <button
               type="button"
-              onClick={() => setFilters({ q: "", type: "", transaction: "", status: "" })}
+              onClick={() => setFilters(emptyFilters)}
               className="h-11 rounded-md border border-border px-4 text-xs uppercase tracking-wide transition-colors hover:border-gold"
             >
               Réinitialiser
@@ -264,6 +294,11 @@ export function PropertyList({
                         #{property.id} · /{property.slug}
                       </p>
                     </Link>
+                    {isAreaToReview(property.area) ? (
+                      <p className="mt-1 inline-block rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-800">
+                        Surface à vérifier : {formatArea(property.area)}
+                      </p>
+                    ) : null}
                   </td>
                   <td className="px-4 py-4 text-muted-foreground">{property.transactionType}</td>
                   <td className="px-4 py-4 text-muted-foreground">{property.propertyType}</td>
@@ -319,7 +354,7 @@ export function PropertyList({
             {hasActiveFilters ? (
               <button
                 type="button"
-                onClick={() => setFilters({ q: "", type: "", transaction: "", status: "" })}
+                onClick={() => setFilters(emptyFilters)}
                 className="mt-4 rounded-md border border-border px-4 py-2 text-xs uppercase tracking-wide transition-colors hover:border-gold"
               >
                 Réinitialiser les filtres

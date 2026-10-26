@@ -5,7 +5,9 @@ import { ImageInput } from "@/components/admin/image-input";
 import { ImageListInput } from "@/components/admin/image-list-input";
 import { StringListInput } from "@/components/admin/string-list-input";
 import { VideoInput } from "@/components/admin/video-input";
+import { isAreaToReview } from "@/lib/area";
 import type { Agent, MediaLibraryItem, Property, PropertyType, TransactionType } from "@/lib/cms-types";
+import { formatArea } from "@/lib/data";
 
 interface PropertyFormProps {
   property?: Property;
@@ -189,6 +191,12 @@ export function PropertyForm({
               defaultValue={numberValue(property?.area)}
               className="h-12 w-full rounded-md border border-border bg-background px-4 text-sm"
             />
+            {isAreaToReview(property?.area) ? (
+              <span className="block text-xs text-amber-700">
+                {formatArea(property?.area)} : vérifiez cette surface, elle vient sans doute d&apos;une ancienne
+                erreur de saisie (molette de la souris sur le champ).
+              </span>
+            ) : null}
           </label>
 
           <label className="space-y-2">

@@ -13,6 +13,8 @@ export type {
   TransactionType,
 } from "@/lib/cms-types";
 
+import { cleanArea } from "@/lib/area";
+
 const DEFAULT_CURRENCY = "MAD";
 const DEFAULT_CURRENCY_LOCALE = "fr-MA";
 
@@ -64,7 +66,9 @@ export function formatArea(area?: number | null, _areaUnit?: string | null, loca
   if (area == null || !Number.isFinite(area)) return null;
   let value: string;
   try {
-    value = new Intl.NumberFormat(locale === "en" ? "en-US" : "fr-FR", { maximumFractionDigits: 2 }).format(area);
+    value = new Intl.NumberFormat(locale === "en" ? "en-US" : "fr-FR", { maximumFractionDigits: 2 }).format(
+      cleanArea(area) ?? area
+    );
   } catch {
     value = String(area);
   }

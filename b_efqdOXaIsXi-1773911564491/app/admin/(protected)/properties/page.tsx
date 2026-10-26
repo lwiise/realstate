@@ -35,6 +35,7 @@ export default async function AdminPropertiesPage({ searchParams }: AdminPropert
     isUnavailable: property.isUnavailable,
     city: property.city,
     neighborhood: property.neighborhood,
+    area: property.area ?? null,
   }));
 
   return (
@@ -61,6 +62,7 @@ export default async function AdminPropertiesPage({ searchParams }: AdminPropert
           type: toValue(params.type),
           transaction: toValue(params.transaction),
           status: toValue(params.status),
+          check: toValue(params.check),
         }}
       />
     </div>

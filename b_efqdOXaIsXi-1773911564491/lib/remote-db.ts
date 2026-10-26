@@ -1,4 +1,5 @@
 import { Pool, type QueryResultRow } from "pg";
+import { AREA_DRIFT_TOLERANCE } from "@/lib/area";
 import {
   getSeedMediaUrls,
   getSeedPage,
@@ -796,6 +797,23 @@ async function isRemoteSchemaCurrent() {
   }
 }
 
+// Fixes surfaces saved as 191.99 instead of 192 (see lib/area.ts) directly in the database,
+// so old listings are corrected everywhere. Runs in parallel with the schema check, and
+// matches no rows once applied.
+async function repairAccidentalAreaDecimals() {
+  try {
+    await getRemotePool().query(
+      `UPDATE properties SET area = round(area::numeric)
+       WHERE area IS NOT NULL
+         AND area::numeric <> round(area::numeric)
+         AND abs(area::numeric - round(area::numeric)) <= $1`,
+      [AREA_DRIFT_TOLERANCE]
+    );
+  } catch (error) {
+    console.warn(`[cms] Could not repair surface decimals. ${getRemoteErrorMessage(error)}`);
+  }
+}
+
 export async function ensureRemoteCms() {
   if (!isRemoteDatabaseConfigured()) {
     return;
@@ -804,7 +822,8 @@ export async function ensureRemoteCms() {
   if (!globalThis.__cmsRemoteInitPromise) {
     globalThis.__cmsRemoteInitPromise = (async () => {
       try {
-        if (await isRemoteSchemaCurrent()) {
+        const [schemaCurrent] = await Promise.all([isRemoteSchemaCurrent(), repairAccidentalAreaDecimals()]);
+        if (schemaCurrent) {
           return;
         }
         await migrateRemoteDatabase();

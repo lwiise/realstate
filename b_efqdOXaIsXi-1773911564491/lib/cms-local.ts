@@ -18,6 +18,7 @@ import type {
   TranslationPayload,
   TranslationStatus,
 } from "@/lib/cms-types";
+import { cleanArea } from "@/lib/area";
 import { getDb } from "@/lib/db";
 import { getSeedPage, seedFooter, seedNavigation, seedSiteSettings } from "@/lib/seed-data";
 import { getSlugLookupCandidates, getTitleLookupCandidates } from "@/lib/slug";
@@ -304,7 +305,7 @@ function mapProperty(row: PropertyRow): Property {
     longDescription: String(row.long_description),
     bedrooms: row.bedrooms == null ? null : Number(row.bedrooms),
     bathrooms: row.bathrooms == null ? null : Number(row.bathrooms),
-    area: row.area == null ? null : Number(row.area),
+    area: cleanArea(row.area == null ? null : Number(row.area)),
     areaUnit: String(row.area_unit ?? "sqft"),
     features: parseJson<string[]>(row.amenities_json as string, []),
     images: parseJson<string[]>(row.gallery_json as string, []),
