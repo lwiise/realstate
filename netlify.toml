@@ -5,3 +5,18 @@
 
 [build.environment]
   NODE_VERSION = "22"
+
+# The Netlify address served a full copy of the site, so Google indexed it instead of the
+# company domain. Send it (and any old links to it) to mdkimmobilier.com. Deploy previews
+# and branch deploys use other hosts (deploy-preview-1--simooooo.netlify.app) and still work.
+[[redirects]]
+  from = "https://simooooo.netlify.app/*"
+  to = "https://mdkimmobilier.com/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "http://simooooo.netlify.app/*"
+  to = "https://mdkimmobilier.com/:splat"
+  status = 301
+  force = true

@@ -5,6 +5,15 @@ const PRODUCTION_FALLBACK_ORIGIN = "https://mdkimmobilier.com";
 
 const LOCAL_HOSTNAME = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i;
 
+// Netlify's own addresses (simooooo.netlify.app, deploy previews). Used as the canonical
+// origin, they made Google list the Netlify address instead of the company domain.
+const NETLIFY_HOSTNAME = /(^|\.)netlify\.app$/i;
+
+/** Hosts that must never be used as the public site's address. */
+function isIgnoredHostname(hostname: string) {
+  return LOCAL_HOSTNAME.test(hostname) || NETLIFY_HOSTNAME.test(hostname);
+}
+
 function parseSiteUrl(value?: string | null): URL | null {
   const raw = (value ?? "").trim();
   if (!raw) return null;
@@ -18,23 +27,28 @@ function parseSiteUrl(value?: string | null): URL | null {
 
 /**
  * Parses a site URL typed by an admin ("mdkimmobilier.com", "https://www.x.com/", ...)
- * into a bare origin. Returns null for empty/invalid values and for localhost (the seed
- * default), which must never end up in canonical URLs, sitemaps or social previews.
+ * into a bare origin. Returns null for empty/invalid values, for localhost (the seed
+ * default) and for *.netlify.app, which must never end up in canonical URLs, sitemaps or
+ * social previews.
  */
 export function normalizeSiteOrigin(value?: string | null): string | null {
   const url = parseSiteUrl(value);
-  return url && !LOCAL_HOSTNAME.test(url.hostname) ? url.origin : null;
+  return url && !isIgnoredHostname(url.hostname) ? url.origin : null;
 }
 
-/** True for a localhost address, such as the starter default "http://localhost:3000". */
-export function isLocalSiteUrl(value?: string | null) {
+/**
+ * True for an address that is not the public domain: localhost (the starter default
+ * "http://localhost:3000") or a *.netlify.app address.
+ */
+export function isIgnoredSiteUrl(value?: string | null) {
   const url = parseSiteUrl(value);
-  return Boolean(url && LOCAL_HOSTNAME.test(url.hostname));
+  return Boolean(url && isIgnoredHostname(url.hostname));
 }
 
 /**
  * Absolute origin of the public site: the admin setting when it is a real domain,
- * otherwise the deploy environment (NEXT_PUBLIC_SITE_URL, then Netlify's URL).
+ * otherwise the deploy environment (NEXT_PUBLIC_SITE_URL, then Netlify's URL), skipping
+ * localhost and *.netlify.app values.
  * Never throws — a bad value used to make `new URL()` crash every page's metadata.
  */
 export function resolveSiteOrigin(siteUrlSetting?: string | null): string {
