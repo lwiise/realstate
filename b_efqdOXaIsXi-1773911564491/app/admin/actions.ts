@@ -49,7 +49,7 @@ import type { TranslatableEntityType } from "@/lib/translation-service";
 import { testGeminiConnection } from "@/lib/gemini-translate";
 import type { GeminiTestResult } from "@/lib/gemini-translate";
 import { getSeedPage } from "@/lib/seed-data";
-import { isLocalSiteUrl, normalizeSiteOrigin } from "@/lib/site-url";
+import { isIgnoredSiteUrl, normalizeSiteOrigin } from "@/lib/site-url";
 import { slugify } from "@/lib/slug";
 
 export type AdminSaveResult = { ok: true; redirectTo: string } | { ok: false; message: string };
@@ -525,9 +525,10 @@ export async function saveSiteSettingsAction(formData: FormData): Promise<AdminS
     );
 
     // Canonical URLs, the sitemap and social previews are built from this value. A
-    // localhost address (the starter default) is dropped: the live site's URL is used.
+    // localhost address (the starter default) or a *.netlify.app address is dropped: the
+    // company domain is used.
     const rawSiteUrl = getValue(formData, "siteUrl");
-    const siteUrl = rawSiteUrl && !isLocalSiteUrl(rawSiteUrl) ? normalizeSiteOrigin(rawSiteUrl) : "";
+    const siteUrl = rawSiteUrl && !isIgnoredSiteUrl(rawSiteUrl) ? normalizeSiteOrigin(rawSiteUrl) : "";
     if (siteUrl === null) {
       throw new AdminInputError(
         `L'URL du site « ${rawSiteUrl} » n'est pas valide. Exemple attendu : https://mdkimmobilier.com`
