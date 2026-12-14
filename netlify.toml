@@ -20,3 +20,11 @@
   to = "https://mdkimmobilier.com/:splat"
   status = 301
   force = true
+
+# The production branch is also served at main--simooooo.netlify.app without a noindex
+# header: send it to the company domain too.
+[[redirects]]
+  from = "https://main--simooooo.netlify.app/*"
+  to = "https://mdkimmobilier.com/:splat"
+  status = 301
+  force = true
