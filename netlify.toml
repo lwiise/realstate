@@ -6,6 +6,15 @@
 [build.environment]
   NODE_VERSION = "22"
 
+# Google Search Console's ownership file for the old Netlify address, needed for its
+# "Change of address" tool. It must answer 200 there, so this rule comes before the 301s
+# (first match wins). Keep it: Google re-checks the file from time to time.
+[[redirects]]
+  from = "https://simooooo.netlify.app/googlee45a8bdaef0ccd89.html"
+  to = "/google-verification/googlee45a8bdaef0ccd89.html"
+  status = 200
+  force = true
+
 # The Netlify address served a full copy of the site, so Google indexed it instead of the
 # company domain. Send it (and any old links to it) to mdkimmobilier.com. Deploy previews
 # and branch deploys use other hosts (deploy-preview-1--simooooo.netlify.app) and still work.
