@@ -1,3 +1,4 @@
+import { trackEvent } from "@/lib/analytics";
 import type { Locale } from "@/lib/cms-types";
 
 export interface InquiryPayload {
@@ -33,7 +34,10 @@ export async function submitInquiry(
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    if (response.ok) return { ok: true };
+    if (response.ok) {
+      trackEvent("generate_lead", { form_location: payload.sourcePage });
+      return { ok: true };
+    }
     const data = (await response.json().catch(() => null)) as { error?: string } | null;
     return { ok: false, message: response.status === 400 && data?.error ? data.error : failure };
   } catch {

@@ -80,10 +80,35 @@ export function telHref(phone?: string | null) {
   return `tel:${(phone ?? "").replace(/[^\d+]/g, "")}`;
 }
 
+/**
+ * wa.me needs the full international number, digits only. Numbers typed in the Moroccan
+ * local format ("06 03 01 40 51") used to go out as wa.me/0603014051, which opened the
+ * chat on Android but not on iPhone. Accepted: "0603014051", "+212 6 03 01 40 51",
+ * "00212603014051", "+212 (0)6 03 01 40 51". A number that starts with neither 0 nor 00
+ * is taken as already international.
+ */
+export function whatsappNumber(phone?: string | null, defaultCountryCode = "212") {
+  let digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.startsWith("00")) {
+    digits = digits.slice(2);
+  } else if (digits.startsWith("0")) {
+    digits = defaultCountryCode + digits.slice(1);
+  }
+  // "+212 (0)6..." keeps the trunk 0 after the country code, which WhatsApp rejects.
+  if (digits.startsWith(`${defaultCountryCode}0`)) {
+    digits = defaultCountryCode + digits.slice(defaultCountryCode.length + 1);
+  }
+  return digits;
+}
+
 export function buildWhatsAppLink(phone: string | null | undefined, message: string) {
-  const normalizedPhone = (phone ?? "").replace(/\D/g, "");
-  const encodedMessage = encodeURIComponent(message);
-  return `https://wa.me/${normalizedPhone}?text=${encodedMessage}`;
+  // encodeURIComponent leaves ' ( ) ! * as they are: encode them too so the whole text
+  // is percent-encoded and no app can read them as part of the link.
+  const encodedMessage = encodeURIComponent(message).replace(
+    /['()!*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `https://wa.me/${whatsappNumber(phone)}?text=${encodedMessage}`;
 }
 
 /**

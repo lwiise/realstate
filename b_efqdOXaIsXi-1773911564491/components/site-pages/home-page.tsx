@@ -22,19 +22,7 @@ import { buildPageMetadata } from "@/lib/seo";
 import { resolveSiteOrigin } from "@/lib/site-url";
 import { buildWebSiteJsonLd, jsonLdScript } from "@/lib/structured-data";
 import { SiteImage } from "@/components/site-image";
-
-function WhatsAppIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 32 32"
-      fill="currentColor"
-      className={className}
-    >
-      <path d="M16.04 3.2c-7.08 0-12.84 5.75-12.84 12.83 0 2.26.59 4.47 1.72 6.42L3.1 29.08l6.79-1.78a12.76 12.76 0 0 0 6.15 1.57h.01c7.08 0 12.84-5.75 12.84-12.84 0-3.43-1.34-6.65-3.76-9.07A12.73 12.73 0 0 0 16.04 3.2Zm0 23.5h-.01c-1.94 0-3.84-.52-5.5-1.5l-.39-.23-4.03 1.06 1.08-3.93-.25-.4a10.59 10.59 0 0 1-1.62-5.66c0-5.91 4.81-10.72 10.73-10.72 2.86 0 5.55 1.12 7.57 3.14a10.64 10.64 0 0 1 3.14 7.58c0 5.91-4.82 10.66-10.72 10.66Zm5.88-8.02c-.32-.16-1.9-.94-2.2-1.05-.29-.1-.5-.16-.72.16-.21.32-.83 1.05-1.02 1.26-.19.21-.38.24-.7.08-.32-.16-1.36-.5-2.59-1.6-.96-.86-1.61-1.91-1.8-2.23-.19-.32-.02-.5.14-.66.15-.15.32-.38.49-.57.16-.19.21-.32.32-.54.11-.21.05-.4-.03-.57-.08-.16-.72-1.74-.99-2.38-.26-.62-.52-.54-.72-.55h-.61c-.21 0-.56.08-.85.4-.29.32-1.12 1.09-1.12 2.66s1.15 3.09 1.31 3.3c.16.21 2.26 3.45 5.47 4.84.76.33 1.36.53 1.83.68.77.24 1.47.21 2.02.13.62-.09 1.9-.78 2.17-1.53.27-.75.27-1.39.19-1.53-.08-.13-.29-.21-.61-.37Z" />
-    </svg>
-  );
-}
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
 
 export function homeMetadata(locale: Locale): Promise<Metadata> {
   return buildPageMetadata("home", "/", locale);
@@ -89,6 +77,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
       />
       <a
         href={floatingWhatsappHref}
+        data-cta-section="floating_button"
         target="_blank"
         rel="noopener noreferrer"
         aria-label={text.whatsappAria}
@@ -97,7 +86,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
         <WhatsAppIcon className="h-8 w-8 sm:h-9 sm:w-9" />
       </a>
 
-      <section className="premium-top-bar fixed inset-x-0 top-0 z-[60]">
+      <section data-cta-section="owners_bar" className="premium-top-bar fixed inset-x-0 top-0 z-[60]">
         <div className="premium-top-bar-shell mx-auto flex w-full max-w-7xl flex-col items-center justify-center gap-2 px-2 py-2 sm:h-14 sm:flex-row sm:gap-3 sm:px-6 sm:py-0 md:h-16 md:gap-5 lg:px-8">
           <p className="whitespace-nowrap text-center text-[9px] font-semibold uppercase leading-none tracking-[0.015em] text-white [text-shadow:0_0_18px_rgba(212,175,55,0.18)] min-[360px]:text-[10px] sm:text-[13px] md:text-base lg:text-[1.15rem] xl:text-[1.3rem]">
             {text.ownerTopBar}
@@ -106,6 +95,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
           <div className="flex w-full items-center justify-center gap-2 sm:w-auto">
             <Link
               href={localizePath("/contact", locale)}
+              data-cta="owners_bar_form"
               className="premium-top-bar-button inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-[10px] font-semibold text-black sm:h-9 sm:flex-none sm:gap-2 sm:px-3.5 sm:text-xs md:h-10 md:px-5 md:text-sm"
             >
               <FileText className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
@@ -216,6 +206,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
 
               <Link
                 href={localizePath(homePage.content.about.ctaHref, locale)}
+                data-cta="home_about"
                 className="inline-flex items-center gap-2 text-gold hover:gap-4 transition-all duration-300 font-medium"
               >
                 {homePage.content.about.ctaLabel}
@@ -246,6 +237,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
           <div className="text-center mt-12">
             <Link
               href={localizePath(homePage.content.featured.ctaHref, locale)}
+              data-cta="home_featured"
               className="cta-dark-button inline-flex items-center gap-3 px-8 py-4 font-medium text-sm tracking-wide uppercase"
             >
               {homePage.content.featured.ctaLabel}
@@ -282,6 +274,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
               href={localizePath(homePage.content.cta.primaryHref, locale)}
+              data-cta="home_banner_primary"
               className="inline-flex items-center justify-center gap-2 bg-gold text-black px-8 py-4 font-medium text-sm tracking-wide uppercase hover:bg-white transition-colors"
             >
               {homePage.content.cta.primaryLabel}
@@ -289,6 +282,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
             </Link>
             <Link
               href={localizePath(homePage.content.cta.secondaryHref, locale)}
+              data-cta="home_banner_secondary"
               className="inline-flex items-center justify-center gap-2 border border-white text-white px-8 py-4 font-medium text-sm tracking-wide uppercase hover:bg-white hover:text-black transition-colors"
             >
               {homePage.content.cta.secondaryLabel}
@@ -297,7 +291,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
         </div>
       </section>
 
-      <section id="contact" className="scroll-mt-36 bg-white py-24 lg:py-32 md:scroll-mt-40">
+      <section id="contact" data-cta-section="home_contact" className="scroll-mt-36 bg-white py-24 lg:py-32 md:scroll-mt-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid lg:grid-cols-2 gap-16">
             <div>

@@ -39,6 +39,103 @@ export function localeAlternates(frenchPath: string, locale: Locale): NonNullabl
   };
 }
 
+/**
+ * Search titles and descriptions used when a page has none of its own in the admin. The
+ * stored page names ("Buy", "About"...) are admin labels, and the seeded texts lack their
+ * accents, so they made poor search results.
+ */
+const PAGE_SEO: Record<Locale, Record<PageKey, { title: string; description: string }>> = {
+  fr: {
+    home: {
+      title: "MDK Immobilier | Agence immobilière à Tanger",
+      description:
+        "Agence immobilière à Tanger : villas, appartements et bureaux à vendre, à louer ou en location journalière, avec un accompagnement sur mesure.",
+    },
+    buy: {
+      title: "Biens à vendre à Tanger | MDK Immobilier",
+      description:
+        "Villas, appartements et biens d'exception à vendre à Tanger. Découvrez notre sélection et faites-vous accompagner jusqu'à la signature.",
+    },
+    rent: {
+      title: "Biens à louer à Tanger | MDK Immobilier",
+      description:
+        "Villas et appartements à louer à Tanger en location longue durée. Notre équipe vous accompagne de la recherche à la remise des clés.",
+    },
+    "daily-rent": {
+      title: "Location journalière à Tanger | MDK Immobilier",
+      description:
+        "Location journalière à Tanger : villas et appartements pour vos séjours, événements, réunions et tournages, réservés avec notre équipe.",
+    },
+    about: {
+      title: "À propos | MDK Immobilier, agence à Tanger",
+      description:
+        "MDK Immobilier, agence immobilière à Tanger : notre approche et notre exigence pour l'achat, la location et la location journalière.",
+    },
+    contact: {
+      title: "Contact | MDK Immobilier, agence à Tanger",
+      description:
+        "Contactez MDK Immobilier à Tanger pour acheter, louer ou réserver un bien. Notre équipe vous répond rapidement par téléphone ou par e-mail.",
+    },
+  },
+  en: {
+    home: {
+      title: "MDK Immobilier | Real Estate Agency in Tangier",
+      description:
+        "Real estate agency in Tangier: villas, apartments and offices for sale, for rent or for daily rental, with tailored support from search to signing.",
+    },
+    buy: {
+      title: "Properties for Sale in Tangier | MDK Immobilier",
+      description:
+        "Villas, apartments and exceptional properties for sale in Tangier. Browse our selection and get support all the way to signing.",
+    },
+    rent: {
+      title: "Properties for Rent in Tangier | MDK Immobilier",
+      description:
+        "Villas and apartments for long-term rent in Tangier. Our team supports you from the search to handing over the keys.",
+    },
+    "daily-rent": {
+      title: "Daily Rentals in Tangier | MDK Immobilier",
+      description:
+        "Daily rentals in Tangier: villas and apartments for stays, events, meetings and shoots, booked with our team.",
+    },
+    about: {
+      title: "About | MDK Immobilier, Agency in Tangier",
+      description:
+        "MDK Immobilier, a real estate agency in Tangier: our approach and our standards for buying, renting and daily rentals.",
+    },
+    contact: {
+      title: "Contact | MDK Immobilier, Agency in Tangier",
+      description:
+        "Contact MDK Immobilier in Tangier to buy, rent or book a property. Our team replies quickly by phone or email.",
+    },
+  },
+};
+
+/** True when a configured title is only the brand name (it then says nothing to searchers). */
+function isBrandOnly(title: string, siteSettings: SiteSettings) {
+  const words = (value: string) =>
+    value
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+  // Brand words, including the auto-translated "MDK real estate".
+  const brand = new Set([...words(siteSettings.siteName), "mdk", "immobilier", "real", "estate"]);
+  return words(title).every((word) => brand.has(word));
+}
+
+/** "<title> à Mnar, Tanger · 5 chambres · 400 m². Annonce MDK…" when a listing has no text. */
+function propertyFactsDescription(property: Property, locale: Locale) {
+  const place = [property.neighborhood, property.city].filter(Boolean).join(", ");
+  const facts = [
+    place ? `${property.title} ${locale === "en" ? "in" : "à"} ${place}` : property.title,
+    property.bedrooms ? (locale === "en" ? `${property.bedrooms} bedrooms` : `${property.bedrooms} chambres`) : "",
+    property.area ? `${property.area} ${property.areaUnit || "m²"}` : "",
+  ].filter(Boolean);
+  return `${facts.join(" · ")}. ${locale === "en" ? "Listing by MDK Immobilier, real estate agency in Tangier." : "Annonce MDK Immobilier, agence immobilière à Tanger."}`;
+}
+
 /** Applies the "%s | Site" template unless the title already carries the brand. */
 function brandedTitle(title: string, siteSettings: SiteSettings): Metadata["title"] {
   const brand = siteSettings.siteName.trim().toLowerCase();
@@ -100,25 +197,25 @@ export async function buildPageMetadata(pageKey: PageKey, pathname: string, loca
   const alternates = localeAlternates(pathname, locale);
 
   // Pages were seeded with the site-wide SEO title/description, which gave every page the
-  // same title and description. Until a page gets its own, use its name and hero text.
-  const customTitle = page.seoTitle && page.seoTitle !== siteSettings.defaultSeoTitle ? page.seoTitle : "";
-  const title =
-    pageKey === "home"
-      ? customTitle || siteSettings.defaultSeoTitle || siteSettings.siteName
-      : customTitle || page.title || siteSettings.siteName;
-  const heroDescription = "hero" in page.content ? page.content.hero.description : "";
+  // same title and description. A page's own SEO title/description from the admin wins;
+  // otherwise the written defaults above (the stored page name is only an admin label).
+  const defaults = PAGE_SEO[locale][pageKey];
+  const customTitle =
+    page.seoTitle && page.seoTitle !== siteSettings.defaultSeoTitle && !isBrandOnly(page.seoTitle, siteSettings)
+      ? page.seoTitle
+      : "";
+  const siteTitle =
+    pageKey === "home" && siteSettings.defaultSeoTitle && !isBrandOnly(siteSettings.defaultSeoTitle, siteSettings)
+      ? siteSettings.defaultSeoTitle
+      : "";
+  const title = customTitle || siteTitle || defaults.title;
   const customDescription =
     page.seoDescription && page.seoDescription !== siteSettings.defaultSeoDescription ? page.seoDescription : "";
-  const description = clampDescription(
-    customDescription ||
-      (pageKey !== "home" ? heroDescription : "") ||
-      siteSettings.defaultSeoDescription ||
-      siteSettings.siteDescription
-  );
+  const description = clampDescription(customDescription || defaults.description);
   const image = page.ogImageUrl ? absoluteUrl(origin, page.ogImageUrl) : defaultImage(siteSettings, origin);
 
   return {
-    title: pageKey === "home" ? { absolute: title } : brandedTitle(title, siteSettings),
+    title: customTitle || siteTitle ? brandedTitle(title, siteSettings) : { absolute: title },
     description,
     alternates,
     openGraph: {
@@ -165,8 +262,13 @@ export async function buildPropertyMetadata(
     : { canonical: frenchPath, languages: { fr: frenchPath, "x-default": frenchPath } };
 
   const title = resolvedProperty.seoTitle || resolvedProperty.title;
+  // The listing's own words first; the agency's generic description used to stand in for
+  // every listing without a short description.
   const description = clampDescription(
-    resolvedProperty.seoDescription || resolvedProperty.shortDescription || siteSettings.siteDescription
+    resolvedProperty.seoDescription ||
+      resolvedProperty.shortDescription ||
+      resolvedProperty.longDescription ||
+      propertyFactsDescription(resolvedProperty, locale)
   );
   const imageSource = resolvedProperty.ogImage || resolvedProperty.coverImage || resolvedProperty.images[0];
   const image = imageSource ? absoluteUrl(origin, imageSource) : defaultImage(siteSettings, origin);
