@@ -8,11 +8,22 @@ const supabaseHost = (() => {
   }
 })();
 
+// Cloudflare R2 custom domain for photos and videos (https://media.mdkimmobilier.com).
+const mediaHost = (() => {
+  try {
+    return new URL(process.env.MEDIA_PUBLIC_URL ?? "").hostname;
+  } catch {
+    return "";
+  }
+})();
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Type errors fail the build (they used to be ignored, hiding real bugs): a failed
   // deploy keeps the previous version online instead of shipping a broken page.
   poweredByHeader: false,
+  // Lets lib/data.ts (also bundled for the browser) know the media host.
+  env: { NEXT_PUBLIC_MEDIA_HOST: mediaHost },
   images: {
     // The large property photos (gallery + fullscreen) are rendered with `unoptimized`, so
     // they are still served exactly as uploaded — no resizing or recompression.
@@ -27,6 +38,7 @@ const nextConfig = {
       { protocol: "https", hostname: supabaseHost || "**.supabase.co", pathname: "/storage/v1/object/public/**" },
       { protocol: "https", hostname: "images.unsplash.com" },
       { protocol: "https", hostname: "cdn.pixabay.com" },
+      ...(mediaHost ? [{ protocol: "https", hostname: mediaHost }] : []),
     ],
   },
 }

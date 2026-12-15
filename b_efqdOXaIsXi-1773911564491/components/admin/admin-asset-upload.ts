@@ -15,8 +15,9 @@ interface CompleteUploadPayload {
 }
 
 interface PrepareResponse {
-  strategy?: "signed" | "direct";
+  strategy?: "signed" | "r2" | "direct";
   signedUrl?: string;
+  uploadHeaders?: Record<string, string>;
   filename?: string;
   url?: string;
   mimeType?: string;
@@ -115,7 +116,7 @@ export async function uploadAdminAsset(file: File) {
     throw new Error(prepareData.error || "La preparation du televersement a echoue.");
   }
 
-  if (prepareData.strategy !== "signed") {
+  if (prepareData.strategy !== "signed" && prepareData.strategy !== "r2") {
     return uploadDirectly(file);
   }
 
@@ -123,17 +124,27 @@ export async function uploadAdminAsset(file: File) {
     throw new Error("Les informations de televersement signe sont incompletes.");
   }
 
-  const uploadBody = new FormData();
-  uploadBody.append("cacheControl", "3600");
-  uploadBody.append("", file);
+  let storageResponse: Response;
+  if (prepareData.strategy === "r2") {
+    // Cloudflare R2: the raw file, with exactly the headers the link was signed for.
+    storageResponse = await fetch(prepareData.signedUrl, {
+      method: "PUT",
+      headers: prepareData.uploadHeaders ?? {},
+      body: file,
+    });
+  } else {
+    const uploadBody = new FormData();
+    uploadBody.append("cacheControl", "3600");
+    uploadBody.append("", file);
 
-  const storageResponse = await fetch(prepareData.signedUrl, {
-    method: "PUT",
-    headers: {
-      "x-upsert": "false",
-    },
-    body: uploadBody,
-  });
+    storageResponse = await fetch(prepareData.signedUrl, {
+      method: "PUT",
+      headers: {
+        "x-upsert": "false",
+      },
+      body: uploadBody,
+    });
+  }
 
   if (!storageResponse.ok) {
     const details = await storageResponse.text();

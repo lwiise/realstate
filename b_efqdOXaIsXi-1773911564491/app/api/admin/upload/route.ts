@@ -3,7 +3,7 @@ import { getCurrentAdminUser } from "@/lib/auth";
 import { createMediaAsset } from "@/lib/cms";
 import {
   createSignedCmsAssetUpload,
-  isRemoteStorageConfigured,
+  isMediaStorageConfigured,
   uploadCmsAsset,
 } from "@/lib/storage";
 
@@ -96,7 +96,7 @@ async function handleJsonRequest(request: Request) {
       );
     }
 
-    if (!isRemoteStorageConfigured()) {
+    if (!isMediaStorageConfigured()) {
       if (isServerlessProduction()) {
         return NextResponse.json(
           {
@@ -116,7 +116,8 @@ async function handleJsonRequest(request: Request) {
     });
 
     return NextResponse.json({
-      strategy: "signed",
+      strategy: prepared.strategy,
+      uploadHeaders: prepared.uploadHeaders,
       signedUrl: prepared.signedUrl,
       filename: prepared.filename,
       url: prepared.url,
