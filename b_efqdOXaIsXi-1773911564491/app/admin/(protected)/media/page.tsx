@@ -27,6 +27,12 @@ export default async function AdminMediaPage({
           Televersez les medias directement depuis les champs des editeurs. Chaque ressource
           apparait ici et peut etre reutilisee sur les pages, les annonces et les agents.
         </p>
+        <Link
+          href="/admin/media/transfer"
+          className="mt-3 inline-block rounded-md border border-border px-4 py-2 text-xs uppercase tracking-wide transition-colors hover:border-gold"
+        >
+          Transfert vers Cloudflare R2
+        </Link>
         <p className="mt-2 text-xs text-muted-foreground">
           {mediaAssets.length} média{mediaAssets.length > 1 ? "s" : ""}
           {pageCount > 1 ? ` · page ${page} sur ${pageCount}` : ""}

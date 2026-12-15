@@ -106,6 +106,8 @@ const SUPABASE_STORAGE_HOST = (() => {
   }
 })();
 const OPTIMIZABLE_IMAGE_HOSTS = [/^images\.unsplash\.com$/i, /^cdn\.pixabay\.com$/i];
+// Cloudflare R2 custom domain (media.mdkimmobilier.com), set from MEDIA_PUBLIC_URL at build.
+const MEDIA_HOST = (process.env.NEXT_PUBLIC_MEDIA_HOST ?? "").toLowerCase();
 
 function isSupabaseStorageHost(hostname: string) {
   const host = hostname.toLowerCase();
@@ -119,6 +121,7 @@ export function canOptimizeImage(src: string) {
   try {
     const url = new URL(src);
     if (url.protocol !== "https:") return false;
+    if (MEDIA_HOST && url.hostname.toLowerCase() === MEDIA_HOST) return true;
     if (isSupabaseStorageHost(url.hostname)) return url.pathname.startsWith("/storage/v1/object/public/");
     return OPTIMIZABLE_IMAGE_HOSTS.some((host) => host.test(url.hostname));
   } catch {

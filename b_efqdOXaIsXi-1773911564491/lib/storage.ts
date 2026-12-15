@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createR2PresignedUpload, isR2Configured, putR2Object, r2PublicUrl } from "@/lib/r2";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -49,6 +50,16 @@ function resolveMimeType(file: { name: string; type?: string | null }) {
     default:
       return "application/octet-stream";
   }
+}
+
+/** Storage path of a new upload: cms/<date>/<unique file name>. */
+function buildAssetKey(filename: string) {
+  return `cms/${new Date().toISOString().slice(0, 10)}/${filename}`;
+}
+
+/** Where new uploads go: Cloudflare R2 when configured, otherwise Supabase Storage. */
+export function isMediaStorageConfigured() {
+  return isR2Configured() || isRemoteStorageConfigured();
 }
 
 export function isRemoteStorageConfigured() {
@@ -156,6 +167,21 @@ export async function createSignedCmsAssetUpload(input: {
   originalName: string;
   contentType?: string | null;
 }) {
+  if (isR2Configured()) {
+    const filename = buildAssetFilename(input.originalName);
+    const mimeType = resolveMimeType({ name: input.originalName, type: input.contentType ?? undefined });
+    const key = buildAssetKey(filename);
+    const { uploadUrl, headers } = await createR2PresignedUpload(key, mimeType);
+    return {
+      strategy: "r2" as const,
+      signedUrl: uploadUrl,
+      uploadHeaders: headers,
+      filename,
+      url: r2PublicUrl(key),
+      mimeType,
+    };
+  }
+
   if (!isRemoteStorageConfigured()) {
     throw new Error("Le stockage distant n'est pas configure pour les uploads signes.");
   }
@@ -178,6 +204,8 @@ export async function createSignedCmsAssetUpload(input: {
   const { data } = supabase.storage.from(bucket).getPublicUrl(filePath);
 
   return {
+    strategy: "signed" as const,
+    uploadHeaders: undefined,
     signedUrl: signed.data.signedUrl,
     token: signed.data.token,
     path: signed.data.path,
@@ -190,6 +218,12 @@ export async function createSignedCmsAssetUpload(input: {
 export async function uploadCmsAsset(file: File) {
   const fileName = buildAssetFilename(file.name);
   const contentType = resolveMimeType(file);
+
+  if (isR2Configured()) {
+    const key = buildAssetKey(fileName);
+    await putR2Object(key, await file.arrayBuffer(), contentType);
+    return { filename: fileName, url: r2PublicUrl(key) };
+  }
 
   if (process.env.NETLIFY === "true" && !isRemoteStorageConfigured()) {
     throw new Error(
