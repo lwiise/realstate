@@ -87,7 +87,10 @@ export async function createR2PresignedUpload(key: string, contentType: string) 
   return { uploadUrl: signed.url, headers };
 }
 
-/** Server-side upload (used by the migration and the multipart fallback). */
+/**
+ * Server-side upload (used by the migration and the multipart fallback). Returns R2's ETag,
+ * which for a single PUT is the MD5 of the stored bytes (lowercase hex, no quotes).
+ */
 export async function putR2Object(key: string, body: ArrayBuffer, contentType: string) {
   const response = await getClient().fetch(objectEndpoint(key), {
     method: "PUT",
@@ -101,6 +104,7 @@ export async function putR2Object(key: string, body: ArrayBuffer, contentType: s
   if (!response.ok) {
     throw new Error(await describeFailure(response));
   }
+  return (response.headers.get("etag") ?? "").replace(/"/g, "").toLowerCase();
 }
 
 /** Size of a stored object in bytes, or null when it doesn't exist. */

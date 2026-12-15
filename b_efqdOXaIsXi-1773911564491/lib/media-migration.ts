@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { getMediaPublicOrigin, headR2Object, isR2Configured, putR2Object } from "@/lib/r2";
 import { getRemotePool, isRemoteDatabaseConfigured, queryRemoteRows, executeRemote } from "@/lib/remote-db";
@@ -379,7 +380,12 @@ async function copyOne(row: { object_key: string; source_url: string; source_siz
     }
 
     const contentType = response.headers.get("content-type") || row.content_type || "application/octet-stream";
-    await putR2Object(row.object_key, body, contentType);
+    const md5 = createHash("md5").update(Buffer.from(body)).digest("hex");
+    const etag = await putR2Object(row.object_key, body, contentType);
+    // R2's ETag is the MD5 of what it stored: a match proves the content, not just the size.
+    if (etag !== md5) {
+      throw new Error(`Vérification R2 échouée (empreinte ${etag || "absente"} au lieu de ${md5})`);
+    }
 
     const stored = await headR2Object(row.object_key);
     if (stored !== body.byteLength) {
@@ -570,4 +576,58 @@ export async function undoLastMediaSwap() {
     }
     return { restored, skipped };
   });
+}
+
+// --- Read-only views, used to check the move from outside (nothing below writes data). ---
+
+/** Every file in the move, with Supabase's own MD5 (eTag) when the storage schema is readable. */
+export async function listMediaMigrationFiles() {
+  assertReady();
+  await ensureTables();
+  const bucket = (process.env.SUPABASE_STORAGE_BUCKET || "").trim();
+  const select = `f.object_key, f.source_size, f.copied_size, f.content_type, f.referenced,
+                  f.missing_at_source, f.copied_at, f.attempts, f.last_error`;
+  try {
+    return await queryRemoteRows<Record<string, unknown>>(
+      `SELECT ${select}, replace(o.metadata->>'eTag', '"', '') AS source_etag
+         FROM ${FILES_TABLE} f
+         LEFT JOIN storage.objects o ON o.bucket_id = $1 AND o.name = f.object_key
+        ORDER BY f.object_key`,
+      [bucket]
+    );
+  } catch {
+    return queryRemoteRows<Record<string, unknown>>(
+      `SELECT ${select}, NULL AS source_etag FROM ${FILES_TABLE} f ORDER BY f.object_key`
+    );
+  }
+}
+
+/** Exactly the values the swap would change (table, column, row key, current value). */
+export async function previewMediaSwap() {
+  assertReady();
+  const prefix = getSupabaseMediaPrefix();
+  const columns = await getLinkColumns();
+  const matched = new Set((await fetchValuesContaining(columns, [prefix])).map(({ column }) => column));
+  const like = `%${escapeLike(prefix)}%`;
+  const rows: { table: string; column: string; pk: Record<string, string>; value: string }[] = [];
+  for (const column of matched) {
+    const pkPairs = column.pk.map((key, index) => `$${index + 2}::text, ${quoteIdent(key)}::text`).join(", ");
+    const found = await queryRemoteRows<{ v: string; pk: Record<string, string> }>(
+      `SELECT ${quoteIdent(column.column)}::text AS v, jsonb_build_object(${pkPairs}) AS pk
+         FROM ${quoteIdent(column.table)} WHERE ${quoteIdent(column.column)}::text LIKE $1`,
+      [like, ...column.pk]
+    );
+    for (const row of found) rows.push({ table: column.table, column: column.column, pk: row.pk, value: row.v });
+  }
+  return { prefix, target: getTargetPrefix(), rows };
+}
+
+/** The saved old/new values of every swap, newest first. */
+export async function listMediaSwapBackup() {
+  assertReady();
+  await ensureTables();
+  return queryRemoteRows<Record<string, unknown>>(
+    `SELECT id, run_id, table_name, column_name, pk, old_value, new_value, created_at, restored_at, restore_note
+       FROM ${BACKUP_TABLE} ORDER BY id DESC`
+  );
 }
