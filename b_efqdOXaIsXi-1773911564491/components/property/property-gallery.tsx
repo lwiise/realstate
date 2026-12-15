@@ -255,7 +255,7 @@ export function PropertyGallery({ images, video, videoPoster, title, locale = "f
           <div className="relative lg:col-span-1">
             <div
               ref={thumbsRef}
-              className={`flex gap-2 overflow-x-auto pb-1 lg:absolute lg:inset-0 lg:grid lg:grid-cols-2 lg:content-start lg:gap-3 lg:overflow-y-auto lg:overflow-x-hidden lg:pb-0 lg:pr-1 ${hideScrollbar}`}
+              className={`flex gap-2 overflow-x-auto pb-1 lg:absolute lg:inset-0 lg:grid lg:auto-rows-max lg:grid-cols-2 lg:content-start lg:gap-3 lg:overflow-y-auto lg:overflow-x-hidden lg:pb-0 lg:pr-1 ${hideScrollbar}`}
             >
               {media.map((item, index) => (
                 <button
