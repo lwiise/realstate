@@ -1,12 +1,24 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
+import { CMS_CACHE_TAG } from "@/lib/cms";
+import {
+  copyNextMediaBatch,
+  getMediaMigrationStatus,
+  listMediaMigrationFiles,
+  listMediaSwapBackup,
+  previewMediaSwap,
+  swapMediaLinks,
+  undoLastMediaSwap,
+} from "@/lib/media-migration";
 import { getMediaPublicOrigin, headR2Object, isR2Configured, putR2Object } from "@/lib/r2";
 import { createSignedCmsAssetUpload } from "@/lib/storage";
 
-// TEMPORARY: lets the person setting up R2 check the live configuration without an admin
-// login. It runs the same signed-upload path the admin uses, and writes nothing to the
-// database. Only a request carrying the right token gets an answer (everyone else gets a
-// 404), and the route switches itself off after EXPIRES_AT. Remove it with the next deploy.
+// TEMPORARY: lets the person setting up R2 check the live configuration and run the media
+// transfer without an admin login. It calls the same functions as the admin (signed upload,
+// Médias > Transfert). Only a request carrying the right token gets an answer (everyone else
+// gets a 404), and the route switches itself off after EXPIRES_AT. Remove it with the next
+// deploy.
 
 const TOKEN_SHA256 = "507ff2da3938efff138cd7bfa2e2dea8604e3052b6c1d4c6ea606234eb32c220";
 const EXPIRES_AT = Date.parse("2026-12-22T00:00:00Z");
@@ -24,6 +36,12 @@ function isAuthorized(request: Request) {
   if (!token) return false;
   const given = createHash("sha256").update(token).digest();
   return timingSafeEqual(given, Buffer.from(TOKEN_SHA256, "hex"));
+}
+
+/** Pages read links from the CMS cache: refresh it so they show the new addresses. */
+function refreshSite() {
+  revalidateTag(CMS_CACHE_TAG, { expire: 0 });
+  revalidatePath("/", "layout");
 }
 
 function errorMessage(error: unknown) {
@@ -70,6 +88,7 @@ export async function POST(request: Request) {
       action?: string;
       filename?: string;
       contentType?: string;
+      confirm?: string;
     };
 
     // Server-side write (the path the media transfer uses): one tiny file, always the same
@@ -90,6 +109,32 @@ export async function POST(request: Request) {
       }
       const prepared = await createSignedCmsAssetUpload({ originalName: filename, contentType });
       return NextResponse.json(prepared);
+    }
+
+    // Media transfer, run from outside the admin (same functions as Admin > Médias > Transfert).
+    switch (payload.action) {
+      case "migration-status":
+        return NextResponse.json(await getMediaMigrationStatus());
+      case "migration-files":
+        return NextResponse.json(await listMediaMigrationFiles());
+      case "migration-preview":
+        return NextResponse.json(await previewMediaSwap());
+      case "migration-backup":
+        return NextResponse.json(await listMediaSwapBackup());
+      case "migration-copy":
+        return NextResponse.json(await copyNextMediaBatch());
+      case "migration-swap": {
+        if (payload.confirm !== "swap") return NextResponse.json({ error: "confirm missing" }, { status: 400 });
+        const result = await swapMediaLinks();
+        refreshSite();
+        return NextResponse.json(result);
+      }
+      case "migration-undo": {
+        if (payload.confirm !== "undo") return NextResponse.json({ error: "confirm missing" }, { status: 400 });
+        const result = await undoLastMediaSwap();
+        refreshSite();
+        return NextResponse.json(result);
+      }
     }
 
     return NextResponse.json({ error: "unknown action" }, { status: 400 });
