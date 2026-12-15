@@ -62,11 +62,12 @@ export async function PropertyPage({ slug, locale }: { slug: string; locale: Loc
         ? [property.coverImage]
         : [];
 
+  const whatsappPhone = property.agent?.whatsapp || property.agent?.phone || siteSettings.whatsappNumber;
   const whatsappHref = buildWhatsAppLink(
-    property.agent?.whatsapp || property.agent?.phone || siteSettings.whatsappNumber,
+    whatsappPhone,
     locale === "en"
       ? `Hello, I am interested in "${property.title}". Can you contact me?`
-      : `Bonjour, je suis interesse par "${property.title}". Pouvez-vous me contacter ?`
+      : `Bonjour, je suis intéressé par "${property.title}". Pouvez-vous me contacter ?`
   );
   const jsonLd = buildPropertyJsonLd(property, {
     origin: resolveSiteOrigin(siteSettings.siteUrl),
@@ -310,8 +311,8 @@ export async function PropertyPage({ slug, locale }: { slug: string; locale: Loc
                 ) : null}
 
                 <ContactForm
-                  propertyId={property.id}
                   propertyTitle={property.title}
+                  whatsappPhone={whatsappPhone}
                   locale={locale}
                 />
               </div>
