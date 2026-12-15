@@ -52,6 +52,10 @@ function quoteIdent(name: string) {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
+function quoteLiteral(value: string) {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
 function escapeLike(value: string) {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
@@ -477,7 +481,8 @@ export async function swapMediaLinks() {
   const prefix = getSupabaseMediaPrefix();
   const target = getTargetPrefix();
   const columns = await getLinkColumns();
-  await refreshInventory(await fetchValuesContaining(columns, [prefix]), prefix);
+  const values = await fetchValuesContaining(columns, [prefix]);
+  await refreshInventory(values, prefix);
 
   const [pending] = await queryRemoteRows<{ n: string }>(
     `SELECT count(*) AS n FROM ${FILES_TABLE} WHERE referenced AND copied_at IS NULL AND NOT missing_at_source`
@@ -489,34 +494,41 @@ export async function swapMediaLinks() {
   const runId = new Date().toISOString();
   const like = `%${escapeLike(prefix)}%`;
 
+  // Only the columns that hold links get touched. A few set-based statements per column
+  // (not one per row): row-by-row took longer than Netlify allows for one request.
+  const matched = new Set(values.map(({ column }) => column));
+
   const changed = await withTransaction(async (client) => {
     let items = 0;
-    for (const column of columns) {
+    for (const column of matched) {
       const col = quoteIdent(column.column);
       const table = quoteIdent(column.table);
-      const found = await client.query<{ v: string; pk: Record<string, string> }>(
-        `SELECT ${col}::text AS v,
-                jsonb_build_object(${column.pk.map((key, index) => `$${index + 2}::text, ${quoteIdent(key)}::text`).join(", ")}) AS pk
-           FROM ${table} WHERE ${col}::text LIKE $1 FOR UPDATE`,
-        [like, ...column.pk]
-      );
-      if (!found.rowCount) continue;
       if (!column.pk.length) {
         throw new Error(`La table ${column.table} n'a pas de clé primaire : bascule annulée, rien n'a été modifié.`);
       }
 
-      for (const row of found.rows) {
-        await client.query(
-          `INSERT INTO ${BACKUP_TABLE} (run_id, table_name, column_name, pk, old_value, new_value)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [runId, column.table, column.column, JSON.stringify(row.pk), row.v, row.v.split(prefix).join(target)]
-        );
-      }
-      await client.query(
+      const locked = await client.query<{ n: string }>(
+        `SELECT count(*) AS n FROM (SELECT 1 FROM ${table} WHERE ${col}::text LIKE $1 FOR UPDATE) locked`,
+        [like]
+      );
+      const pkPairs = column.pk.map((key, index) => `$${index + 7}::text, ${quoteIdent(key)}::text`).join(", ");
+      const saved = await client.query(
+        `INSERT INTO ${BACKUP_TABLE} (run_id, table_name, column_name, pk, old_value, new_value)
+         SELECT $1, $2, $3, jsonb_build_object(${pkPairs}), ${col}::text, replace(${col}::text, $4, $5)
+           FROM ${table} WHERE ${col}::text LIKE $6`,
+        [runId, column.table, column.column, prefix, target, like, ...column.pk]
+      );
+      const updated = await client.query(
         `UPDATE ${table} SET ${col} = replace(${col}::text, $1, $2)${castFor(column.type)} WHERE ${col}::text LIKE $3`,
         [prefix, target, like]
       );
-      items += found.rowCount;
+      const expected = Number(locked.rows[0].n);
+      if (saved.rowCount !== expected || updated.rowCount !== expected) {
+        throw new Error(
+          `${column.table}.${column.column} : ${saved.rowCount} sauvegardé(s), ${updated.rowCount} modifié(s) pour ${expected} attendu(s). Bascule annulée, rien n'a été modifié.`
+        );
+      }
+      items += expected;
     }
     return items;
   });
@@ -540,41 +552,43 @@ export async function undoLastMediaSwap() {
   const columns = await getLinkColumns();
   const types = new Map(columns.map((column) => [`${column.table}.${column.column}`, column.type]));
 
+  // One statement per (table, column), not one per row, to stay within Netlify's time limit.
   return withTransaction(async (client) => {
-    const rows = await client.query<{
-      id: string;
-      table_name: string;
-      column_name: string;
-      pk: Record<string, string>;
-      old_value: string;
-      new_value: string;
-    }>(
-      `SELECT id, table_name, column_name, pk, old_value, new_value FROM ${BACKUP_TABLE}
-        WHERE run_id = $1 AND restored_at IS NULL ORDER BY id FOR UPDATE`,
+    const groups = await client.query<{ table_name: string; column_name: string; keys: string[] }>(
+      `SELECT table_name, column_name,
+              (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(min(pk::text)::jsonb) AS k) AS keys
+         FROM ${BACKUP_TABLE} WHERE run_id = $1 AND restored_at IS NULL
+        GROUP BY table_name, column_name`,
       [last.run_id]
     );
 
     let restored = 0;
-    let skipped = 0;
-    for (const row of rows.rows) {
-      const type = types.get(`${row.table_name}.${row.column_name}`) ?? "text";
-      const col = quoteIdent(row.column_name);
-      const keys = Object.keys(row.pk);
-      const where = keys.map((key, index) => `${quoteIdent(key)}::text = $${index + 3}`).join(" AND ");
+    for (const group of groups.rows) {
+      const type = types.get(`${group.table_name}.${group.column_name}`) ?? "text";
+      const col = quoteIdent(group.column_name);
+      const match = group.keys.map((key) => `t.${quoteIdent(key)}::text = b.pk->>${quoteLiteral(key)}`).join(" AND ");
+      // Only a value still exactly as the swap left it is put back; one edited since is kept.
       const result = await client.query(
-        `UPDATE ${quoteIdent(row.table_name)} SET ${col} = $1${castFor(type)}
-          WHERE ${where} AND ${col}::text = $2`,
-        [row.old_value, row.new_value, ...keys.map((key) => row.pk[key])]
+        `WITH put_back AS (
+           UPDATE ${quoteIdent(group.table_name)} AS t SET ${col} = b.old_value${castFor(type)}
+             FROM ${BACKUP_TABLE} b
+            WHERE b.run_id = $1 AND b.table_name = $2 AND b.column_name = $3 AND b.restored_at IS NULL
+              AND ${match} AND t.${col}::text = b.new_value
+           RETURNING b.id
+         )
+         UPDATE ${BACKUP_TABLE} SET restored_at = now(), restore_note = 'restored'
+          WHERE id IN (SELECT id FROM put_back)`,
+        [last.run_id, group.table_name, group.column_name]
       );
-      const ok = result.rowCount === 1;
-      if (ok) restored += 1;
-      else skipped += 1;
-      await client.query(`UPDATE ${BACKUP_TABLE} SET restored_at = now(), restore_note = $2 WHERE id = $1`, [
-        row.id,
-        ok ? "restored" : "changed since the swap, left as is",
-      ]);
+      restored += result.rowCount ?? 0;
     }
-    return { restored, skipped };
+
+    const left = await client.query(
+      `UPDATE ${BACKUP_TABLE} SET restored_at = now(), restore_note = 'changed since the swap, left as is'
+        WHERE run_id = $1 AND restored_at IS NULL`,
+      [last.run_id]
+    );
+    return { restored, skipped: left.rowCount ?? 0 };
   });
 }
 
