@@ -77,6 +77,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
       />
       <a
         href={floatingWhatsappHref}
+        data-cta-section="floating_button"
         target="_blank"
         rel="noopener noreferrer"
         aria-label={text.whatsappAria}
@@ -85,7 +86,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
         <WhatsAppIcon className="h-8 w-8 sm:h-9 sm:w-9" />
       </a>
 
-      <section className="premium-top-bar fixed inset-x-0 top-0 z-[60]">
+      <section data-cta-section="owners_bar" className="premium-top-bar fixed inset-x-0 top-0 z-[60]">
         <div className="premium-top-bar-shell mx-auto flex w-full max-w-7xl flex-col items-center justify-center gap-2 px-2 py-2 sm:h-14 sm:flex-row sm:gap-3 sm:px-6 sm:py-0 md:h-16 md:gap-5 lg:px-8">
           <p className="whitespace-nowrap text-center text-[9px] font-semibold uppercase leading-none tracking-[0.015em] text-white [text-shadow:0_0_18px_rgba(212,175,55,0.18)] min-[360px]:text-[10px] sm:text-[13px] md:text-base lg:text-[1.15rem] xl:text-[1.3rem]">
             {text.ownerTopBar}
@@ -94,6 +95,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
           <div className="flex w-full items-center justify-center gap-2 sm:w-auto">
             <Link
               href={localizePath("/contact", locale)}
+              data-cta="owners_bar_form"
               className="premium-top-bar-button inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-[10px] font-semibold text-black sm:h-9 sm:flex-none sm:gap-2 sm:px-3.5 sm:text-xs md:h-10 md:px-5 md:text-sm"
             >
               <FileText className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
@@ -204,6 +206,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
 
               <Link
                 href={localizePath(homePage.content.about.ctaHref, locale)}
+                data-cta="home_about"
                 className="inline-flex items-center gap-2 text-gold hover:gap-4 transition-all duration-300 font-medium"
               >
                 {homePage.content.about.ctaLabel}
@@ -234,6 +237,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
           <div className="text-center mt-12">
             <Link
               href={localizePath(homePage.content.featured.ctaHref, locale)}
+              data-cta="home_featured"
               className="cta-dark-button inline-flex items-center gap-3 px-8 py-4 font-medium text-sm tracking-wide uppercase"
             >
               {homePage.content.featured.ctaLabel}
@@ -270,6 +274,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
               href={localizePath(homePage.content.cta.primaryHref, locale)}
+              data-cta="home_banner_primary"
               className="inline-flex items-center justify-center gap-2 bg-gold text-black px-8 py-4 font-medium text-sm tracking-wide uppercase hover:bg-white transition-colors"
             >
               {homePage.content.cta.primaryLabel}
@@ -277,6 +282,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
             </Link>
             <Link
               href={localizePath(homePage.content.cta.secondaryHref, locale)}
+              data-cta="home_banner_secondary"
               className="inline-flex items-center justify-center gap-2 border border-white text-white px-8 py-4 font-medium text-sm tracking-wide uppercase hover:bg-white hover:text-black transition-colors"
             >
               {homePage.content.cta.secondaryLabel}
@@ -285,7 +291,7 @@ export async function HomePage({ locale }: { locale: Locale }) {
         </div>
       </section>
 
-      <section id="contact" className="scroll-mt-36 bg-white py-24 lg:py-32 md:scroll-mt-40">
+      <section id="contact" data-cta-section="home_contact" className="scroll-mt-36 bg-white py-24 lg:py-32 md:scroll-mt-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid lg:grid-cols-2 gap-16">
             <div>

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Share2 } from "lucide-react";
+import { trackEvent } from "@/lib/analytics";
 import type { Locale } from "@/lib/cms-types";
 
 /** Opens the phone's share sheet (WhatsApp, SMS...) or copies the link on desktop. */
@@ -13,6 +14,7 @@ export function ShareButton({ title, locale }: { title: string; locale: Locale }
     if (navigator.share) {
       try {
         await navigator.share({ title, url });
+        trackEvent("share", { method: "share_sheet", content_type: "property", item_id: title });
         return;
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -20,6 +22,7 @@ export function ShareButton({ title, locale }: { title: string; locale: Locale }
     }
     try {
       await navigator.clipboard.writeText(url);
+      trackEvent("share", { method: "copy_link", content_type: "property", item_id: title });
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2500);
     } catch {

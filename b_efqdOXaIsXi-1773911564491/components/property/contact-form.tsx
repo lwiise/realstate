@@ -29,7 +29,7 @@ export function ContactForm({ propertyTitle, whatsappPhone, locale = "fr" }: Con
   const whatsappHref = buildWhatsAppLink(whatsappPhone, message.trim() || text.defaultMessage);
 
   return (
-    <div className="bg-secondary p-6">
+    <div data-cta-section="listing_form" className="bg-secondary p-6">
       <h3 className="font-serif text-xl mb-6">{text.title}</h3>
       <div className="space-y-4">
         <div>

@@ -282,6 +282,7 @@ export async function PropertyPage({ slug, locale }: { slug: string; locale: Loc
                     <div className="space-y-3 mb-6">
                       <a
                         href={telHref(property.agent.phone)}
+                        data-cta-section="listing_agent_number"
                         className="flex items-center gap-3 text-white/80 hover:text-gold transition-colors"
                       >
                         <Phone className="w-4 h-4" />
@@ -292,6 +293,7 @@ export async function PropertyPage({ slug, locale }: { slug: string; locale: Loc
                     <div className="grid grid-cols-2 gap-3">
                       <a
                         href={telHref(property.agent.phone)}
+                        data-cta-section="listing_call_button"
                         className="flex items-center justify-center gap-2 bg-gold text-black py-3 text-sm font-medium hover:bg-white transition-colors"
                       >
                         <Phone className="w-4 h-4" />
@@ -299,6 +301,7 @@ export async function PropertyPage({ slug, locale }: { slug: string; locale: Loc
                       </a>
                       <a
                         href={whatsappHref}
+                        data-cta-section="listing_whatsapp_button"
                         target="_blank"
                         rel="noopener noreferrer"
                         className="flex items-center justify-center gap-2 bg-[#25D366] text-white py-3 text-sm font-medium hover:bg-[#20BA5A] transition-colors"

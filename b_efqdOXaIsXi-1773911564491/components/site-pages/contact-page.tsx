@@ -68,7 +68,7 @@ export async function ContactPage({ locale }: { locale: Locale }) {
                 </p>
               </div>
 
-              <div className="space-y-8 pt-8">
+              <div data-cta-section="contact_page" className="space-y-8 pt-8">
                 <div>
                   <h2 className="text-2xl font-semibold text-slate-800">
                     {text.directTitle}
