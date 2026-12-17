@@ -113,6 +113,9 @@ export function SiteSettingsForm({ settings, mediaAssets }: SiteSettingsFormProp
               defaultValue={settings.companyAddress}
               className="h-12 w-full rounded-md border border-border bg-background px-4 text-sm"
             />
+            <span className="block text-xs text-muted-foreground">
+              Sur le site public, l&apos;adresse est toujours celle de la fiche Google.
+            </span>
           </label>
           <label className="space-y-2">
             <span className="text-xs uppercase tracking-wide text-muted-foreground">Code devise</span>

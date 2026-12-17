@@ -1,5 +1,5 @@
 import type { FooterSettings, Locale, Property, SiteSettings } from "@/lib/cms-types";
-import { BRAND_NAME, GOOGLE_BUSINESS_PROFILE_URL } from "@/lib/google-business";
+import { BRAND_NAME, BUSINESS_ADDRESS, GOOGLE_BUSINESS_PROFILE_URL } from "@/lib/google-business";
 import { absoluteUrl, localizedUrl } from "@/lib/site-url";
 
 // schema.org JSON-LD for search engines. Values come straight from the stored data
@@ -39,8 +39,6 @@ export function buildOrganizationJsonLd(
       .filter((link) => link.isEnabled && /^https?:\/\//i.test(link.href))
       .map((link) => link.href),
   ];
-  // Typed addresses can carry runs of spaces ("Acacias B   10 ème étage").
-  const address = siteSettings.companyAddress?.replace(/\s+/g, " ").trim();
 
   return {
     "@context": "https://schema.org",
@@ -54,14 +52,13 @@ export function buildOrganizationJsonLd(
     description: siteSettings.siteDescription || undefined,
     telephone: phoneNumber(siteSettings.contactPhone),
     email: siteSettings.contactEmail || undefined,
-    address: address
-      ? {
-          "@type": "PostalAddress",
-          streetAddress: address,
-          addressLocality: /tanger|tangier/i.test(address) ? "Tanger" : undefined,
-          addressCountry: "MA",
-        }
-      : undefined,
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: BUSINESS_ADDRESS.street,
+      postalCode: BUSINESS_ADDRESS.postalCode,
+      addressLocality: BUSINESS_ADDRESS.city,
+      addressCountry: BUSINESS_ADDRESS.country,
+    },
     currenciesAccepted: siteSettings.currencyCode || undefined,
     hasMap: GOOGLE_BUSINESS_PROFILE_URL,
     sameAs,
