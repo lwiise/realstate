@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { Locale, PageKey, Property, SiteSettings } from "@/lib/cms-types";
 import { getPageContent, getSiteSettings } from "@/lib/cms";
+import { BRAND_NAME } from "@/lib/google-business";
 import { hasEnglishTranslation, localizePageRecord, localizeProperty, localizeSiteSettings } from "@/lib/i18n-content";
 import { localizePath } from "@/lib/i18n";
 import { absoluteUrl, resolveSiteOrigin } from "@/lib/site-url";
@@ -121,7 +122,7 @@ function isBrandOnly(title: string, siteSettings: SiteSettings) {
       .split(/[^a-z0-9]+/)
       .filter(Boolean);
   // Brand words, including the auto-translated "MDK real estate".
-  const brand = new Set([...words(siteSettings.siteName), "mdk", "immobilier", "real", "estate"]);
+  const brand = new Set([...words(siteSettings.siteName), "mdk", "immobilier", "conciergerie", "real", "estate"]);
   return words(title).every((word) => brand.has(word));
 }
 
@@ -136,10 +137,9 @@ function propertyFactsDescription(property: Property, locale: Locale) {
   return `${facts.join(" · ")}. ${locale === "en" ? "Listing by MDK Immobilier, real estate agency in Tangier." : "Annonce MDK Immobilier, agence immobilière à Tanger."}`;
 }
 
-/** Applies the "%s | Site" template unless the title already carries the brand. */
-function brandedTitle(title: string, siteSettings: SiteSettings): Metadata["title"] {
-  const brand = siteSettings.siteName.trim().toLowerCase();
-  return brand && title.toLowerCase().includes(brand) ? { absolute: title } : title;
+/** Applies the "%s | MDK Immobilier" template unless the title already carries the brand. */
+function brandedTitle(title: string): Metadata["title"] {
+  return title.toLowerCase().includes(BRAND_NAME.toLowerCase()) ? { absolute: title } : title;
 }
 
 function defaultImage(siteSettings: SiteSettings, origin: string) {
@@ -157,7 +157,7 @@ export async function buildSiteMetadata(locale: Locale): Promise<Metadata> {
     metadataBase: new URL(origin),
     title: {
       default: title,
-      template: `%s | ${siteSettings.siteName}`,
+      template: `%s | ${BRAND_NAME}`,
     },
     description,
     applicationName: siteSettings.siteName,
@@ -215,7 +215,7 @@ export async function buildPageMetadata(pageKey: PageKey, pathname: string, loca
   const image = page.ogImageUrl ? absoluteUrl(origin, page.ogImageUrl) : defaultImage(siteSettings, origin);
 
   return {
-    title: customTitle || siteTitle ? brandedTitle(title, siteSettings) : { absolute: title },
+    title: customTitle || siteTitle ? brandedTitle(title) : { absolute: title },
     description,
     alternates,
     openGraph: {
@@ -274,7 +274,7 @@ export async function buildPropertyMetadata(
   const image = imageSource ? absoluteUrl(origin, imageSource) : defaultImage(siteSettings, origin);
 
   return {
-    title: brandedTitle(title, siteSettings),
+    title: brandedTitle(title),
     description,
     alternates,
     openGraph: {

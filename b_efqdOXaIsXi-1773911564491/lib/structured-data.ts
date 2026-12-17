@@ -1,5 +1,5 @@
 import type { FooterSettings, Locale, Property, SiteSettings } from "@/lib/cms-types";
-import { GOOGLE_BUSINESS_PROFILE_URL } from "@/lib/google-business";
+import { BRAND_NAME, GOOGLE_BUSINESS_PROFILE_URL } from "@/lib/google-business";
 import { absoluteUrl, localizedUrl } from "@/lib/site-url";
 
 // schema.org JSON-LD for search engines. Values come straight from the stored data
@@ -47,6 +47,7 @@ export function buildOrganizationJsonLd(
     "@type": "RealEstateAgent",
     "@id": organizationId(origin),
     name: siteSettings.siteName,
+    alternateName: BRAND_NAME,
     url: `${origin}/`,
     logo: absoluteUrl(origin, siteSettings.logoUrl || "/logo-mdk.png"),
     image: absoluteUrl(origin, siteSettings.defaultOgImage || siteSettings.logoUrl || "/logo-mdk.png"),
@@ -75,6 +76,7 @@ export function buildWebSiteJsonLd(siteSettings: SiteSettings, origin: string, l
     "@id": `${origin}/#website`,
     url: localizedUrl(origin, "/", locale),
     name: siteSettings.siteName,
+    alternateName: BRAND_NAME,
     inLanguage: locale,
     publisher: { "@id": organizationId(origin) },
   };

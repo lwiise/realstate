@@ -11,6 +11,7 @@ import type {
   SiteSettings,
   TransactionType,
 } from "@/lib/cms-types";
+import { BUSINESS_NAME } from "@/lib/google-business";
 
 // English is served from the STORED translation (content_translations.data_json),
 // generated once by Gemini on save / backfill — never translated live at request time.
@@ -41,12 +42,14 @@ function pickArray<T>(generated: unknown, fallback: T[]): T[] {
   return Array.isArray(generated) && generated.length > 0 ? (generated as T[]) : fallback;
 }
 
+/** Site settings as the public site shows them. The name is always the Google Business Profile's. */
 export function localizeSiteSettings(settings: SiteSettings, locale: Locale): SiteSettings {
-  if (locale === "fr") return settings;
+  if (locale === "fr") return { ...settings, siteName: BUSINESS_NAME };
   const en = storedEn(settings);
 
   return {
     ...settings,
+    siteName: BUSINESS_NAME,
     siteDescription: pickString(en.siteDescription, settings.siteDescription),
     siteKeywords: pickArray(en.siteKeywords, settings.siteKeywords),
     copyrightText: pickString(en.copyrightText, settings.copyrightText),
