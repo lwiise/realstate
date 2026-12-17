@@ -1,4 +1,5 @@
 import type { FooterSettings, Locale, Property, SiteSettings } from "@/lib/cms-types";
+import { BRAND_NAME, BUSINESS_ADDRESS, GOOGLE_BUSINESS_PROFILE_URL } from "@/lib/google-business";
 import { absoluteUrl, localizedUrl } from "@/lib/site-url";
 
 // schema.org JSON-LD for search engines. Values come straight from the stored data
@@ -31,32 +32,36 @@ export function buildOrganizationJsonLd(
   footer: FooterSettings | null,
   origin: string
 ): JsonLd {
-  const sameAs = (footer?.socialLinks ?? [])
-    .filter((link) => link.isEnabled && /^https?:\/\//i.test(link.href))
-    .map((link) => link.href);
-  const address = siteSettings.companyAddress?.trim();
+  // The Google Business Profile first: it ties this site to the agency's Maps listing.
+  const sameAs = [
+    GOOGLE_BUSINESS_PROFILE_URL,
+    ...(footer?.socialLinks ?? [])
+      .filter((link) => link.isEnabled && /^https?:\/\//i.test(link.href))
+      .map((link) => link.href),
+  ];
 
   return {
     "@context": "https://schema.org",
     "@type": "RealEstateAgent",
     "@id": organizationId(origin),
     name: siteSettings.siteName,
+    alternateName: BRAND_NAME,
     url: `${origin}/`,
     logo: absoluteUrl(origin, siteSettings.logoUrl || "/logo-mdk.png"),
     image: absoluteUrl(origin, siteSettings.defaultOgImage || siteSettings.logoUrl || "/logo-mdk.png"),
     description: siteSettings.siteDescription || undefined,
     telephone: phoneNumber(siteSettings.contactPhone),
     email: siteSettings.contactEmail || undefined,
-    address: address
-      ? {
-          "@type": "PostalAddress",
-          streetAddress: address,
-          addressLocality: /tanger|tangier/i.test(address) ? "Tanger" : undefined,
-          addressCountry: "MA",
-        }
-      : undefined,
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: BUSINESS_ADDRESS.street,
+      postalCode: BUSINESS_ADDRESS.postalCode,
+      addressLocality: BUSINESS_ADDRESS.city,
+      addressCountry: BUSINESS_ADDRESS.country,
+    },
     currenciesAccepted: siteSettings.currencyCode || undefined,
-    sameAs: sameAs.length > 0 ? sameAs : undefined,
+    hasMap: GOOGLE_BUSINESS_PROFILE_URL,
+    sameAs,
   };
 }
 
@@ -68,6 +73,7 @@ export function buildWebSiteJsonLd(siteSettings: SiteSettings, origin: string, l
     "@id": `${origin}/#website`,
     url: localizedUrl(origin, "/", locale),
     name: siteSettings.siteName,
+    alternateName: BRAND_NAME,
     inLanguage: locale,
     publisher: { "@id": organizationId(origin) },
   };

@@ -11,6 +11,7 @@ import type {
   SiteSettings,
   TransactionType,
 } from "@/lib/cms-types";
+import { BUSINESS_ADDRESS_TEXT, BUSINESS_NAME } from "@/lib/google-business";
 
 // English is served from the STORED translation (content_translations.data_json),
 // generated once by Gemini on save / backfill — never translated live at request time.
@@ -41,12 +42,15 @@ function pickArray<T>(generated: unknown, fallback: T[]): T[] {
   return Array.isArray(generated) && generated.length > 0 ? (generated as T[]) : fallback;
 }
 
+/** Site settings as the public site shows them. Name and address are always the Google Business Profile's. */
 export function localizeSiteSettings(settings: SiteSettings, locale: Locale): SiteSettings {
-  if (locale === "fr") return settings;
+  const profile = { siteName: BUSINESS_NAME, companyAddress: BUSINESS_ADDRESS_TEXT };
+  if (locale === "fr") return { ...settings, ...profile };
   const en = storedEn(settings);
 
   return {
     ...settings,
+    ...profile,
     siteDescription: pickString(en.siteDescription, settings.siteDescription),
     siteKeywords: pickArray(en.siteKeywords, settings.siteKeywords),
     copyrightText: pickString(en.copyrightText, settings.copyrightText),
@@ -66,7 +70,9 @@ export function localizeNavigation(navigation: NavigationSettings, locale: Local
   };
 }
 
-export function localizeFooter(footer: FooterSettings, locale: Locale): FooterSettings {
+export function localizeFooter(rawFooter: FooterSettings, locale: Locale): FooterSettings {
+  // Social buttons without a real address ("#") led nowhere: they only show once a link is entered.
+  const footer = { ...rawFooter, socialLinks: rawFooter.socialLinks.filter((link) => /^https?:\/\//i.test(link.href)) };
   if (locale === "fr") return footer;
   const en = storedEn(footer);
 

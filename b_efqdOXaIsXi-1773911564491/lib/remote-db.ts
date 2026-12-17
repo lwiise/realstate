@@ -814,6 +814,53 @@ async function repairAccidentalAreaDecimals() {
   }
 }
 
+const ASSIGN_ONLY_AGENT_FIX = "2026-12-assign-only-agent-to-listings";
+
+// One-time fix (December 2026): some listings were saved with "Aucun agent assigné", so
+// their page showed no agent card. The agency has a single agent, so those listings get
+// that agent, once: a row in data_fixes records that it ran and which listings changed
+// (to undo it if needed), and listings saved later without an agent are left as they are.
+// Does nothing unless there is exactly one agent.
+async function assignOnlyAgentToListingsOnce() {
+  let client;
+  try {
+    client = await getRemotePool().connect();
+    await client.query("BEGIN");
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS data_fixes (
+        name TEXT PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        details JSONB
+      )
+    `);
+    // Claims the fix: another server starting at the same time waits here, then skips it.
+    const claimed = await client.query(
+      "INSERT INTO data_fixes (name) VALUES ($1) ON CONFLICT (name) DO NOTHING RETURNING name",
+      [ASSIGN_ONLY_AGENT_FIX]
+    );
+    const agents = await client.query<{ id: number }>("SELECT id FROM agents ORDER BY id");
+    if (claimed.rowCount === 0 || agents.rows.length !== 1) {
+      await client.query("ROLLBACK");
+      return;
+    }
+    const agentId = agents.rows[0].id;
+    const updated = await client.query<{ id: number }>(
+      "UPDATE properties SET agent_id = $1 WHERE agent_id IS NULL RETURNING id",
+      [agentId]
+    );
+    await client.query("UPDATE data_fixes SET details = $2 WHERE name = $1", [
+      ASSIGN_ONLY_AGENT_FIX,
+      JSON.stringify({ agentId, propertyIds: updated.rows.map((row) => row.id) }),
+    ]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client?.query("ROLLBACK").catch(() => undefined);
+    console.warn(`[cms] Could not assign the agent to listings without one. ${getRemoteErrorMessage(error)}`);
+  } finally {
+    client?.release();
+  }
+}
+
 export async function ensureRemoteCms() {
   if (!isRemoteDatabaseConfigured()) {
     return;
@@ -822,7 +869,11 @@ export async function ensureRemoteCms() {
   if (!globalThis.__cmsRemoteInitPromise) {
     globalThis.__cmsRemoteInitPromise = (async () => {
       try {
-        const [schemaCurrent] = await Promise.all([isRemoteSchemaCurrent(), repairAccidentalAreaDecimals()]);
+        const [schemaCurrent] = await Promise.all([
+          isRemoteSchemaCurrent(),
+          repairAccidentalAreaDecimals(),
+          assignOnlyAgentToListingsOnce(),
+        ]);
         if (schemaCurrent) {
           return;
         }
