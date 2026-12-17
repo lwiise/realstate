@@ -5,6 +5,7 @@ import type { Locale } from "@/lib/cms-types";
 import { localizeFooter, localizeSiteSettings } from "@/lib/i18n-content";
 import { localizePath } from "@/lib/i18n";
 import { imageSrc, telHref } from "@/lib/data";
+import { GOOGLE_BUSINESS_PROFILE_URL } from "@/lib/google-business";
 import { LanguageLink } from "@/components/language-link";
 import { SiteImage } from "@/components/site-image";
 
@@ -16,6 +17,7 @@ export async function Footer({ locale }: { locale: Locale }) {
     quickLinks: locale === "en" ? "Quick links" : "Liens rapides",
     propertyTypes: locale === "en" ? "Property types" : "Types de proprietes",
     contact: "Contact",
+    googleProfile: locale === "en" ? "View on Google Maps" : "Voir sur Google Maps",
   };
 
   return (
@@ -86,7 +88,18 @@ export async function Footer({ locale }: { locale: Locale }) {
             <ul className="space-y-4">
               <li className="flex items-start gap-3">
                 <MapPin className="w-5 h-5 text-gold shrink-0 mt-0.5" />
-                <span className="text-white/60 text-sm">{siteSettings.companyAddress}</span>
+                <span className="text-white/60 text-sm">
+                  {siteSettings.companyAddress}
+                  <a
+                    href={GOOGLE_BUSINESS_PROFILE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-cta="google_profile"
+                    className="mt-1 block text-gold hover:text-white transition-colors"
+                  >
+                    {labels.googleProfile}
+                  </a>
+                </span>
               </li>
               <li className="flex items-center gap-3">
                 <Phone className="w-5 h-5 text-gold shrink-0" />

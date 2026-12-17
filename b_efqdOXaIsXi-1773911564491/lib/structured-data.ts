@@ -1,4 +1,5 @@
 import type { FooterSettings, Locale, Property, SiteSettings } from "@/lib/cms-types";
+import { GOOGLE_BUSINESS_PROFILE_URL } from "@/lib/google-business";
 import { absoluteUrl, localizedUrl } from "@/lib/site-url";
 
 // schema.org JSON-LD for search engines. Values come straight from the stored data
@@ -31,10 +32,15 @@ export function buildOrganizationJsonLd(
   footer: FooterSettings | null,
   origin: string
 ): JsonLd {
-  const sameAs = (footer?.socialLinks ?? [])
-    .filter((link) => link.isEnabled && /^https?:\/\//i.test(link.href))
-    .map((link) => link.href);
-  const address = siteSettings.companyAddress?.trim();
+  // The Google Business Profile first: it ties this site to the agency's Maps listing.
+  const sameAs = [
+    GOOGLE_BUSINESS_PROFILE_URL,
+    ...(footer?.socialLinks ?? [])
+      .filter((link) => link.isEnabled && /^https?:\/\//i.test(link.href))
+      .map((link) => link.href),
+  ];
+  // Typed addresses can carry runs of spaces ("Acacias B   10 ème étage").
+  const address = siteSettings.companyAddress?.replace(/\s+/g, " ").trim();
 
   return {
     "@context": "https://schema.org",
@@ -56,7 +62,8 @@ export function buildOrganizationJsonLd(
         }
       : undefined,
     currenciesAccepted: siteSettings.currencyCode || undefined,
-    sameAs: sameAs.length > 0 ? sameAs : undefined,
+    hasMap: GOOGLE_BUSINESS_PROFILE_URL,
+    sameAs,
   };
 }
 

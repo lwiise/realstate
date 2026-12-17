@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { Locale } from "@/lib/cms-types";
 import Link from "next/link";
-import { Facebook, Instagram, Linkedin, Mail, Phone } from "lucide-react";
+import { Facebook, Instagram, Linkedin, Mail, MapPin, Phone } from "lucide-react";
 import { ContactProjectForm } from "@/components/contact-project-form";
 import { Footer } from "@/components/footer";
 import { Navbar } from "@/components/navbar";
@@ -9,6 +9,7 @@ import { getFooterSettings, getSiteSettings } from "@/lib/cms";
 import { localizeFooter, localizeSiteSettings } from "@/lib/i18n-content";
 import { buildPageMetadata } from "@/lib/seo";
 import { telHref } from "@/lib/data";
+import { GOOGLE_BUSINESS_PROFILE_URL } from "@/lib/google-business";
 
 export function contactMetadata(locale: Locale): Promise<Metadata> {
   return buildPageMetadata("contact", "/contact", locale);
@@ -34,6 +35,7 @@ export async function ContactPage({ locale }: { locale: Locale }) {
       ? "We are available by phone or email to understand your project quickly."
       : "Nous sommes a votre ecoute par telephone ou par e-mail pour cadrer rapidement votre projet.",
     phone: locale === "en" ? "Phone" : "Telephone",
+    googleProfile: locale === "en" ? "See us on Google Maps and leave a review" : "Voir sur Google Maps et laisser un avis",
   };
 
   const socialIcons = {
@@ -101,6 +103,17 @@ export async function ContactPage({ locale }: { locale: Locale }) {
                     </a>
                   </div>
                 </div>
+
+                <a
+                  href={GOOGLE_BUSINESS_PROFILE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-cta="google_profile"
+                  className="inline-flex items-center gap-3 text-lg font-semibold text-slate-700 transition-colors hover:text-[#ff5a36]"
+                >
+                  <MapPin className="h-6 w-6 shrink-0 text-[#ff5a36]" />
+                  {text.googleProfile}
+                </a>
 
                 {footer.socialLinks.filter((link) => link.isEnabled).length > 0 ? (
                   <div className="flex flex-wrap gap-3 pt-2">
