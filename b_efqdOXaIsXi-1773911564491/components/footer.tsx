@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Mail, Phone, MapPin } from "lucide-react";
+import { Facebook, Instagram, Linkedin, Mail, Phone, MapPin } from "lucide-react";
 import { getFooterSettings, getSiteSettings } from "@/lib/cms";
 import type { Locale } from "@/lib/cms-types";
 import { localizeFooter, localizeSiteSettings } from "@/lib/i18n-content";
@@ -8,6 +8,8 @@ import { imageSrc, telHref } from "@/lib/data";
 import { GOOGLE_BUSINESS_PROFILE_URL } from "@/lib/google-business";
 import { LanguageLink } from "@/components/language-link";
 import { SiteImage } from "@/components/site-image";
+
+const socialIcons = { facebook: Facebook, instagram: Instagram, linkedin: Linkedin };
 
 export async function Footer({ locale }: { locale: Locale }) {
   const [rawFooter, rawSiteSettings] = await Promise.all([getFooterSettings(), getSiteSettings()]);
@@ -38,18 +40,21 @@ export async function Footer({ locale }: { locale: Locale }) {
             <div className="flex gap-4">
               {footer.socialLinks
                 .filter((link) => link.isEnabled)
-                .map((link) => (
-                  <a
-                    key={`${link.label}-${link.href}`}
-                    href={link.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={link.label}
-                    className="w-10 h-10 border border-white/20 flex items-center justify-center hover:border-gold hover:text-gold transition-colors text-xs uppercase"
-                  >
-                    {link.label.slice(0, 2)}
-                  </a>
-                ))}
+                .map((link) => {
+                  const Icon = socialIcons[link.label.trim().toLowerCase() as keyof typeof socialIcons];
+                  return (
+                    <a
+                      key={`${link.label}-${link.href}`}
+                      href={link.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={link.label}
+                      className="w-10 h-10 border border-white/20 flex items-center justify-center hover:border-gold hover:text-gold transition-colors text-xs uppercase"
+                    >
+                      {Icon ? <Icon className="w-4 h-4" /> : link.label.slice(0, 2)}
+                    </a>
+                  );
+                })}
             </div>
           </div>
 

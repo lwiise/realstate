@@ -11,7 +11,7 @@ import type {
   SiteSettings,
   TransactionType,
 } from "@/lib/cms-types";
-import { BUSINESS_ADDRESS_TEXT, BUSINESS_NAME } from "@/lib/google-business";
+import { BUSINESS_ADDRESS_TEXT, BUSINESS_NAME, publicSocialLinks } from "@/lib/google-business";
 
 // English is served from the STORED translation (content_translations.data_json),
 // generated once by Gemini on save / backfill — never translated live at request time.
@@ -70,9 +70,15 @@ export function localizeNavigation(navigation: NavigationSettings, locale: Local
   };
 }
 
+/** Footer links left as "#" in the admin lead nowhere: they are hidden until a real address is entered. */
+const leadsSomewhere = (link: { href: string }) => link.href.trim() !== "" && !link.href.trim().startsWith("#");
+
 export function localizeFooter(rawFooter: FooterSettings, locale: Locale): FooterSettings {
-  // Social buttons without a real address ("#") led nowhere: they only show once a link is entered.
-  const footer = { ...rawFooter, socialLinks: rawFooter.socialLinks.filter((link) => /^https?:\/\//i.test(link.href)) };
+  const footer = {
+    ...rawFooter,
+    socialLinks: publicSocialLinks(rawFooter.socialLinks),
+    legalLinks: rawFooter.legalLinks.filter(leadsSomewhere),
+  };
   if (locale === "fr") return footer;
   const en = storedEn(footer);
 
@@ -81,7 +87,7 @@ export function localizeFooter(rawFooter: FooterSettings, locale: Locale): Foote
     brandText: pickString(en.brandText, footer.brandText),
     quickLinks: pickArray(en.quickLinks, footer.quickLinks),
     propertyLinks: pickArray(en.propertyLinks, footer.propertyLinks),
-    legalLinks: pickArray(en.legalLinks, footer.legalLinks),
+    legalLinks: pickArray(en.legalLinks, footer.legalLinks).filter(leadsSomewhere),
   };
 }
 

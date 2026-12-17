@@ -1,5 +1,5 @@
 import type { FooterSettings, Locale, Property, SiteSettings } from "@/lib/cms-types";
-import { BRAND_NAME, BUSINESS_ADDRESS, GOOGLE_BUSINESS_PROFILE_URL } from "@/lib/google-business";
+import { BRAND_NAME, BUSINESS_ADDRESS, GOOGLE_BUSINESS_PROFILE_URL, publicSocialLinks } from "@/lib/google-business";
 import { absoluteUrl, localizedUrl } from "@/lib/site-url";
 
 // schema.org JSON-LD for search engines. Values come straight from the stored data
@@ -35,8 +35,8 @@ export function buildOrganizationJsonLd(
   // The Google Business Profile first: it ties this site to the agency's Maps listing.
   const sameAs = [
     GOOGLE_BUSINESS_PROFILE_URL,
-    ...(footer?.socialLinks ?? [])
-      .filter((link) => link.isEnabled && /^https?:\/\//i.test(link.href))
+    ...publicSocialLinks(footer?.socialLinks ?? [])
+      .filter((link) => link.isEnabled)
       .map((link) => link.href),
   ];
 
